@@ -68,7 +68,6 @@ export default function BookingsPage() {
   const [selected, setSelected] = useState<BookingItem | null>(null);
 
   const loadBookings = useCallback(async () => {
-    setLoading(true);
     setError("");
     try {
       const query =

@@ -2,6 +2,10 @@ const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ||
   "http://localhost:5000/api/v1";
 
+// If the server does not answer within this time, the request fails with a
+// message instead of leaving the screen spinning forever.
+const REQUEST_TIMEOUT_MS = 20000;
+
 let accessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -67,12 +71,27 @@ export async function apiRequest<T = unknown>(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    credentials: "include",
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      credentials: "include",
+      signal: controller.signal,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error(
+        "The server took too long to respond. Check whether the action went through, then try again.",
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (res.status === 401 && retry && !path.startsWith("/auth/login")) {
     const nextToken = await refreshAccessToken();
