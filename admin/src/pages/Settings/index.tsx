@@ -120,7 +120,7 @@ export default function SettingsPage() {
       setSaved(payload);
       setForm(payload);
       setEditing(false);
-      setFeedback("Settings saved. Future bookings use the updated rate snapshot.");
+      setFeedback("Settings saved. New bookings use these values; existing bookings keep the terms they were created with.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
@@ -135,9 +135,9 @@ export default function SettingsPage() {
   }));
 
   const tableColumns: Column<SettingRow>[] = [
-    { key: "group", header: "Section", render: (row) => <span className="text-slate-500">{row.group}</span> },
-    { key: "label", header: "Setting", render: (row) => <span className="font-medium text-brand-navy">{row.label}</span> },
-    { key: "value", header: "Value", render: (row) => <span className="tabular-nums text-slate-700">{row.value}</span> },
+    { key: "group", header: "Section", render: (row) => <span className="text-slate-500 dark:text-slate-400">{row.group}</span> },
+    { key: "label", header: "Setting", render: (row) => <span className="font-medium text-brand-navy dark:text-slate-100">{row.label}</span> },
+    { key: "value", header: "Value", render: (row) => <span className="tabular-nums text-slate-700 dark:text-slate-300">{row.value}</span> },
   ];
 
   return (
@@ -146,20 +146,20 @@ export default function SettingsPage() {
 
       <div className="max-w-3xl space-y-6">
         {feedback && !editing && (
-          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700">
+          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
           </p>
         )}
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
         )}
 
         {loading ? (
-          <p className="text-sm text-slate-500">Loading settings…</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Loading settings…</p>
         ) : !editing ? (
           <Panel
             title="Settings"
@@ -176,7 +176,7 @@ export default function SettingsPage() {
               rowKey={(row) => row.key}
               caption="Current business settings"
             />
-            <p className="mt-4 text-xs text-slate-500">
+            <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
               Each booking snapshots these values at creation time. Press Edit to change them.
             </p>
           </Panel>
@@ -272,7 +272,7 @@ export default function SettingsPage() {
               <Button type="button" variant="ghost" onClick={cancelEdit} disabled={saving}>
                 Cancel
               </Button>
-              <p className="text-sm text-slate-500">Values become read-only again after saving.</p>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Values become read-only again after saving.</p>
             </div>
           </form>
         )}

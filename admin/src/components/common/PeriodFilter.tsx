@@ -73,7 +73,7 @@ export default function PeriodFilter({ value, onChange, today }: PeriodFilterPro
         </>
       )}
       {!open && value.period !== "custom" && (
-        <span className="flex items-center gap-1.5 pb-2.5 text-xs text-slate-500">
+        <span className="flex items-center gap-1.5 pb-2.5 text-xs text-slate-500 dark:text-slate-400">
           <CalendarRange className="h-3.5 w-3.5" aria-hidden />
           {value.from} → {value.to}
         </span>

@@ -67,7 +67,7 @@ export default function FormDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent {...(description ? {} : { "aria-describedby": undefined })}>
         <form onSubmit={handleSubmit} className="grid gap-5">
           <DialogHeader>
@@ -78,14 +78,14 @@ export default function FormDialog({
           <div className="grid gap-4">{children}</div>
 
           {error && (
-            <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+            <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>{error}</span>
             </p>
           )}
 
           <DialogFooter className="gap-2 sm:gap-2 sm:space-x-0">
-            <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {cancelLabel}
             </Button>
             <Button

@@ -44,11 +44,11 @@ const STATUS_FILTERS = [
 
 function customerCell(customer: CustomerRef | string) {
   if (typeof customer === "string")
-    return <span className="text-slate-600">{customer}</span>;
+    return <span className="text-slate-600 dark:text-slate-300">{customer}</span>;
   return (
     <div>
       <p className="font-medium">{customer.name}</p>
-      <p className="text-xs text-slate-500">{customer.code}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">{customer.code}</p>
     </div>
   );
 }
@@ -179,7 +179,7 @@ export default function BookingsPage() {
       key: "dates",
       header: "Dates",
       render: (b) => (
-        <span className="whitespace-nowrap tabular-nums text-slate-600">
+        <span className="whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-300">
           {b.startDate} → {b.endDate}
         </span>
       ),
@@ -190,7 +190,7 @@ export default function BookingsPage() {
       render: (b) => (
         <span className="tabular-nums">
           <span className="font-medium">{b.qtyOut}</span>
-          <span className="text-slate-500"> / {b.qty}</span>
+          <span className="text-slate-500 dark:text-slate-400"> / {b.qty}</span>
         </span>
       ),
     },
@@ -198,7 +198,7 @@ export default function BookingsPage() {
       key: "rate",
       header: "Rate",
       render: (b) => (
-        <span className="whitespace-nowrap tabular-nums text-slate-600">
+        <span className="whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-300">
           {formatMK(b.ratePerChairPerDay)}/day
         </span>
       ),
@@ -260,7 +260,7 @@ export default function BookingsPage() {
         {feedback && (
           <p
             role="status"
-            className="flex items-start gap-2 text-sm text-green-700"
+            className="flex items-start gap-2 text-sm text-green-700 dark:text-green-400"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
@@ -269,7 +269,7 @@ export default function BookingsPage() {
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 text-sm text-red-600"
+            className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
@@ -280,7 +280,7 @@ export default function BookingsPage() {
           {loading && bookings.length === 0 ? (
             <p
               role="status"
-              className="py-8 text-center text-sm text-slate-500"
+              className="py-8 text-center text-sm text-slate-500 dark:text-slate-400"
             >
               Loading bookings…
             </p>

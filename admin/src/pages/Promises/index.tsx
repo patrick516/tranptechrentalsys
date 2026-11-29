@@ -35,10 +35,10 @@ interface PromiseItem {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-700",
-  KEPT: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  BROKEN: "border-red-200 bg-red-50 text-red-700",
-  CANCELLED: "border-slate-200 bg-slate-50 text-slate-600",
+  PENDING: "border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400",
+  KEPT: "border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400",
+  BROKEN: "border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400",
+  CANCELLED: "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300",
 };
 
 function customerLabel(c: CustomerRef | string): string {
@@ -117,7 +117,7 @@ export default function PromisesPage() {
 
   const columns: Column<PromiseItem>[] = [
     { key: "customer", header: "Customer", render: (d) => <span className="font-medium">{customerLabel(d.customerId)}</span> },
-    { key: "kind", header: "Kind", render: (d) => <span className="text-slate-600">{d.kind}</span> },
+    { key: "kind", header: "Kind", render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.kind}</span> },
     { key: "promisedDate", header: "Promised for", render: (d) => <span className="tabular-nums">{d.promisedDate}</span> },
     {
       key: "amount",
@@ -134,7 +134,7 @@ export default function PromisesPage() {
         </span>
       ),
     },
-    { key: "notes", header: "Notes", render: (d) => <span className="text-slate-500">{d.notes || "–"}</span> },
+    { key: "notes", header: "Notes", render: (d) => <span className="text-slate-500 dark:text-slate-400">{d.notes || "–"}</span> },
     {
       key: "actions",
       header: "",
@@ -150,7 +150,7 @@ export default function PromisesPage() {
             </Button>
           </span>
         ) : (
-          <span className="text-xs text-slate-400">—</span>
+          <span className="text-xs text-slate-400 dark:text-slate-500">—</span>
         ),
     },
   ];
@@ -170,9 +170,9 @@ export default function PromisesPage() {
               type="checkbox"
               checked={overdueOnly}
               onChange={(e) => setOverdueOnly(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-brand-blue"
+              className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-primary focus:ring-brand-blue"
             />
-            <Label htmlFor="overdueOnly" className="text-sm font-medium text-slate-700">
+            <Label htmlFor="overdueOnly" className="text-sm font-medium text-slate-700 dark:text-slate-300">
               Overdue only
             </Label>
           </div>
@@ -181,13 +181,13 @@ export default function PromisesPage() {
 
       <div className="space-y-6">
         {feedback && (
-          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700">
+          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
           </p>
         )}
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>

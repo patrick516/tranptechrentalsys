@@ -77,7 +77,7 @@ export default function CustomersPage() {
           >
             {c.name}
           </button>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {typeLabel(c.type)}
             {c.area ? ` · ${c.area}` : ""}
           </p>
@@ -92,10 +92,10 @@ export default function CustomersPage() {
         return primary ? (
           <div>
             <p>{primary.name}</p>
-            <p className="text-xs tabular-nums text-slate-500">{primary.phone}</p>
+            <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{primary.phone}</p>
           </div>
         ) : (
-          <span className="text-slate-400">–</span>
+          <span className="text-slate-400 dark:text-slate-500">–</span>
         );
       },
     },
@@ -133,7 +133,7 @@ export default function CustomersPage() {
         rightSlot={
           <>
             <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" aria-hidden />
               <Input
                 type="search"
                 value={query}
@@ -158,13 +158,13 @@ export default function CustomersPage() {
 
       <div className="space-y-4">
         {feedback && (
-          <p role="status" className="flex items-start gap-2 text-sm text-green-700">
+          <p role="status" className="flex items-start gap-2 text-sm text-green-700 dark:text-green-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
           </p>
         )}
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
@@ -172,7 +172,7 @@ export default function CustomersPage() {
 
         <Panel>
           {loading && customers.length === 0 ? (
-            <p role="status" className="py-8 text-center text-sm text-slate-500">
+            <p role="status" className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Loading customers…
             </p>
           ) : (

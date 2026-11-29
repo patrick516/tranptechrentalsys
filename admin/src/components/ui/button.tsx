@@ -15,9 +15,11 @@ const buttonVariants = cva(
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         destructive: "bg-red-600 text-white hover:bg-red-700",
         outline:
-          "border border-slate-300 bg-white text-brand-navy hover:bg-slate-50",
-        secondary: "bg-slate-100 text-brand-navy hover:bg-slate-200",
-        ghost: "text-slate-600 hover:bg-slate-100 hover:text-brand-navy",
+          "border border-slate-300 bg-white text-brand-navy hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700",
+        secondary:
+          "bg-slate-100 text-brand-navy hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700",
+        ghost:
+          "text-slate-600 hover:bg-slate-100 hover:text-brand-navy dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

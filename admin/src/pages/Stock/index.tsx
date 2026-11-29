@@ -9,7 +9,7 @@ import {
   PackagePlus,
 } from "lucide-react";
 import { apiRequest } from "../../api/client";
-import { todayBlantyre } from "../../lib/format";
+import { formatMK, todayBlantyre } from "../../lib/format";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
@@ -31,6 +31,8 @@ interface AvailabilityDay {
 
 interface AvailabilityReport {
   totalOwned: number;
+  totalCost: number;
+  purchasedQty: number;
   minAvailable: number;
   days: AvailabilityDay[];
 }
@@ -48,20 +50,23 @@ interface MovementRow {
   date: string;
   type: MovementType;
   qty: number;
+  costPerChair?: number;
   note: string;
 }
 
 interface MovementPayload {
   type: MovementType;
   qty: number;
+  costPerChair?: number;
   date: string;
   note: string;
 }
 
 type DialogKind = "add" | "movement";
 
+// Purchases go through the "Add chairs" dialog, which asks for the price, so
+// they are not offered here.
 const MOVEMENT_OPTIONS: { value: MovementType; label: string }[] = [
-  { value: "PURCHASE", label: "PURCHASE (+)" },
   { value: "FOUND", label: "FOUND (+)" },
   { value: "REPAIRED", label: "REPAIRED (+)" },
   { value: "LOST", label: "LOST (−)" },
@@ -75,7 +80,7 @@ function wholeNumber(value: string): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Dialog: add chairs (records a PURCHASE movement)
+// Dialog: add chairs (records a PURCHASE movement with its cost)
 // ---------------------------------------------------------------------------
 function AddChairsDialog({
   open,
@@ -89,30 +94,36 @@ function AddChairsDialog({
   onSave: (payload: MovementPayload) => Promise<void>;
 }) {
   const [qty, setQty] = useState("50");
+  const [cost, setCost] = useState("");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
 
   const chairs = wholeNumber(qty);
+  // The price is required: it feeds the "Total chair cost" figure.
+  const costPerChair = cost === "" ? NaN : Number(cost);
+  const validCost = Number.isInteger(costPerChair) && costPerChair > 0;
+  const totalCost = chairs !== null && validCost ? chairs * costPerChair : null;
 
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Add chairs to inventory"
-      description="Records a PURCHASE movement."
+      description="Records a PURCHASE movement and what you paid."
       submitLabel="Add chairs"
       submittingLabel="Adding…"
-      submitDisabled={chairs === null || !date}
+      submitDisabled={chairs === null || !validCost || !date}
       onSubmit={() =>
         onSave({
           type: "PURCHASE",
           qty: chairs ?? 0,
+          costPerChair,
           date,
           note: note.trim() || "Added chairs to inventory",
         })
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
         <FormField
           label="Quantity"
           htmlFor="add-qty"
@@ -131,6 +142,28 @@ function AddChairsDialog({
             onChange={(e) => setQty(e.target.value)}
           />
         </FormField>
+        <FormField
+          label="Cost per chair (MK)"
+          htmlFor="add-cost"
+          hint="Whole Kwacha."
+          error={
+            cost !== "" && !validCost
+              ? "Enter a whole number above 0."
+              : undefined
+          }
+        >
+          <Input
+            id="add-cost"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            step={1}
+            required
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+            placeholder="e.g. 3500"
+          />
+        </FormField>
         <FormField label="Date" htmlFor="add-date">
           <Input
             id="add-date"
@@ -141,6 +174,24 @@ function AddChairsDialog({
           />
         </FormField>
       </div>
+      <p
+        role="status"
+        className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm text-slate-700 dark:text-slate-200"
+      >
+        {totalCost !== null ? (
+          <>
+            Total cost:{" "}
+            <strong className="tabular-nums">{formatMK(totalCost)}</strong>{" "}
+            <span className="text-slate-500 dark:text-slate-400">
+              ({chairs} × {formatMK(costPerChair)})
+            </span>
+          </>
+        ) : (
+          <span className="text-slate-500 dark:text-slate-400">
+            Enter a cost per chair to see the total (quantity × price).
+          </span>
+        )}
+      </p>
       <FormField
         label="Supplier / batch note"
         htmlFor="add-note"
@@ -158,7 +209,7 @@ function AddChairsDialog({
 }
 
 // ---------------------------------------------------------------------------
-// Dialog: record any stock movement
+// Dialog: record any other stock movement (lost, damaged, repaired, found...)
 // ---------------------------------------------------------------------------
 function MovementDialog({
   open,
@@ -171,8 +222,8 @@ function MovementDialog({
   today: string;
   onSave: (payload: MovementPayload) => Promise<void>;
 }) {
-  const [type, setType] = useState<MovementType>("PURCHASE");
-  const [qty, setQty] = useState("20");
+  const [type, setType] = useState<MovementType>("DAMAGED");
+  const [qty, setQty] = useState("1");
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
 
@@ -183,7 +234,7 @@ function MovementDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Record a stock movement"
-      description="Negative types reduce the fleet."
+      description="Negative types reduce the fleet. To buy new chairs, use Add chairs."
       submitLabel="Record"
       submittingLabel="Saving…"
       submitDisabled={chairs === null || !date}
@@ -255,9 +306,9 @@ export default function StockPage() {
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [openDialog, setOpenDialog] = useState<DialogKind | null>(null);
+  const [dialogKey, setDialogKey] = useState(0); // new key per open, so forms start clean
 
   const loadStock = useCallback(async () => {
-    setError("");
     try {
       const [availRes, movRes] = await Promise.all([
         apiRequest<{ data: AvailabilityReport }>(
@@ -267,6 +318,7 @@ export default function StockPage() {
       ]);
       setReport(availRes.data);
       setMovements(movRes.data || []);
+      setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load stock");
     }
@@ -278,13 +330,18 @@ export default function StockPage() {
 
   function openFor(kind: DialogKind) {
     setFeedback("");
+    setDialogKey((k) => k + 1);
     setOpenDialog(kind);
   }
 
   // The handlers throw on failure: the dialog shows the message itself.
   async function addChairs(payload: MovementPayload) {
     await apiRequest("/stock/movements", { method: "POST", body: payload });
-    setFeedback(`Added ${payload.qty} chairs to stock.`);
+    const spent =
+      payload.costPerChair && payload.costPerChair > 0
+        ? ` for ${formatMK(payload.qty * payload.costPerChair)}`
+        : "";
+    setFeedback(`Added ${payload.qty} chairs${spent} to stock.`);
     void loadStock(); // refresh in the background so the dialog closes right away
   }
 
@@ -300,12 +357,26 @@ export default function StockPage() {
     value: d.available,
   }));
 
+  // Purchases made before cost tracking have no price, so the total is understated.
+  const purchasesWithoutCost = movements.filter(
+    (m) => m.type === "PURCHASE" && !(m.costPerChair && m.costPerChair > 0),
+  ).length;
+
+  const costSubtext =
+    purchasesWithoutCost > 0
+      ? `${purchasesWithoutCost} purchase${purchasesWithoutCost === 1 ? "" : "s"} have no cost recorded`
+      : report?.purchasedQty
+        ? `${report.purchasedQty} chairs purchased`
+        : "no purchases recorded yet";
+
   const availabilityColumns: Column<AvailabilityDay>[] = [
     {
       key: "date",
       header: "Date",
       render: (d) => (
-        <span className="tabular-nums text-slate-600">{d.date}</span>
+        <span className="tabular-nums text-slate-600 dark:text-slate-300">
+          {d.date}
+        </span>
       ),
     },
     {
@@ -313,7 +384,9 @@ export default function StockPage() {
       header: "Owned",
       align: "right",
       render: (d) => (
-        <span className="tabular-nums text-slate-600">{d.totalOwned}</span>
+        <span className="tabular-nums text-slate-600 dark:text-slate-300">
+          {d.totalOwned}
+        </span>
       ),
     },
     {
@@ -328,7 +401,7 @@ export default function StockPage() {
       align: "right",
       render: (d) => (
         <span
-          className={`font-semibold tabular-nums ${d.available === 0 ? "text-red-600" : ""}`}
+          className={`font-semibold tabular-nums ${d.available === 0 ? "text-red-600 dark:text-red-400" : ""}`}
         >
           {d.available}
         </span>
@@ -341,7 +414,9 @@ export default function StockPage() {
       key: "date",
       header: "Date",
       render: (d) => (
-        <span className="tabular-nums text-slate-600">{d.date}</span>
+        <span className="tabular-nums text-slate-600 dark:text-slate-300">
+          {d.date}
+        </span>
       ),
     },
     {
@@ -349,7 +424,7 @@ export default function StockPage() {
       header: "Type",
       render: (d) => (
         <span
-          className={`text-slate-700 ${d.type === "LOST" || d.type === "DAMAGED" || d.type === "WRITE_OFF" ? "text-red-600" : ""}`}
+          className={`text-slate-700 dark:text-slate-300 ${d.type === "LOST" || d.type === "DAMAGED" || d.type === "WRITE_OFF" ? "text-red-600 dark:text-red-400" : ""}`}
         >
           {d.type}
         </span>
@@ -364,9 +439,31 @@ export default function StockPage() {
       ),
     },
     {
+      key: "cost",
+      header: "Cost",
+      align: "right",
+      render: (d) =>
+        d.type === "PURCHASE" && (d.costPerChair ?? 0) > 0 ? (
+          <span className="tabular-nums">
+            <span className="font-semibold">
+              {formatMK(d.qty * (d.costPerChair ?? 0))}
+            </span>
+            <span className="ml-1 text-xs text-slate-500 dark:text-slate-400">
+              ({formatMK(d.costPerChair)}/chair)
+            </span>
+          </span>
+        ) : (
+          <span className="text-slate-400 dark:text-slate-500">–</span>
+        ),
+    },
+    {
       key: "note",
       header: "Note",
-      render: (d) => <span className="text-slate-500">{d.note || "–"}</span>,
+      render: (d) => (
+        <span className="text-slate-500 dark:text-slate-400">
+          {d.note || "–"}
+        </span>
+      ),
     },
   ];
 
@@ -380,7 +477,7 @@ export default function StockPage() {
             <div>
               <Label
                 htmlFor="stockFrom"
-                className="mb-1.5 block text-xs text-slate-500"
+                className="mb-1.5 block text-xs text-slate-500 dark:text-slate-400"
               >
                 From
               </Label>
@@ -394,7 +491,7 @@ export default function StockPage() {
             <div>
               <Label
                 htmlFor="stockTo"
-                className="mb-1.5 block text-xs text-slate-500"
+                className="mb-1.5 block text-xs text-slate-500 dark:text-slate-400"
               >
                 To
               </Label>
@@ -434,7 +531,7 @@ export default function StockPage() {
         {feedback && (
           <p
             role="status"
-            className="flex items-start gap-2 text-sm text-emerald-700"
+            className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
@@ -443,15 +540,20 @@ export default function StockPage() {
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 text-sm text-red-600"
+            className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatsCard label="Chairs owned" value={report?.totalOwned ?? 0} />
+          <StatsCard
+            label="Total chair cost"
+            value={formatMK(report?.totalCost ?? 0)}
+            subtext={costSubtext}
+          />
           <StatsCard
             label="Free at the worst moment in range"
             value={report?.minAvailable ?? 0}
@@ -476,7 +578,7 @@ export default function StockPage() {
               formatValue={(v) => String(v)}
             />
           </div>
-          <div className="border-t border-slate-100">
+          <div className="border-t border-slate-100 dark:border-slate-800">
             <DataTable
               caption="Daily availability"
               columns={availabilityColumns}
@@ -502,14 +604,14 @@ export default function StockPage() {
       </div>
 
       <AddChairsDialog
-        key={`add-${openDialog ?? "closed"}`}
+        key={`add-${dialogKey}`}
         open={openDialog === "add"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         today={today}
         onSave={addChairs}
       />
       <MovementDialog
-        key={`mov-${openDialog ?? "closed"}`}
+        key={`mov-${dialogKey}`}
         open={openDialog === "movement"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         today={today}

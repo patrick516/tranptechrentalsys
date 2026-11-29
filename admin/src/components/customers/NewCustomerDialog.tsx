@@ -76,7 +76,7 @@ export default function NewCustomerDialog({ open, onOpenChange, onCreate }: NewC
         </FormField>
       </div>
 
-      <div className="grid gap-4 border-t border-slate-200 pt-4 sm:grid-cols-2">
+      <div className="grid gap-4 border-t border-slate-200 dark:border-slate-700 pt-4 sm:grid-cols-2">
         <FormField label="Contact person" htmlFor="nc-contact">
           <Input id="nc-contact" required value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Full name" />
         </FormField>

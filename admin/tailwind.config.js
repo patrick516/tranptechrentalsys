@@ -1,12 +1,8 @@
-
 /** @type {import('tailwindcss').Config} */
 export default {
-  darkMode: ["class"],
+  darkMode: ["variant", "&:is(.dark *):not(.force-light *)"],
 
-  content: [
-    "./index.html",
-    "./src/**/*.{ts,tsx}",
-  ],
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
 
   theme: {
     extend: {
@@ -73,11 +69,11 @@ export default {
         ring: "#005098",
 
         chart: {
-          "1": "#005098",
-          "2": "#289030",
-          "3": "#101D29",
-          "4": "#005098",
-          "5": "#289030",
+          1: "#005098",
+          2: "#289030",
+          3: "#101D29",
+          4: "#005098",
+          5: "#289030",
         },
       },
     },

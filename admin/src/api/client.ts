@@ -24,10 +24,13 @@ export async function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         credentials: "include",
+        signal: controller.signal,
       });
       if (!res.ok) {
         setAccessToken(null);
@@ -41,6 +44,7 @@ export async function refreshAccessToken(): Promise<string | null> {
       setAccessToken(null);
       return null;
     } finally {
+      clearTimeout(timer);
       refreshPromise = null;
     }
   })();
@@ -122,11 +126,24 @@ export async function apiDownload(
   path: string,
   fallbackName: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "GET",
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    credentials: "include",
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: "GET",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      credentials: "include",
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error("The export took too long. Please try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
@@ -155,11 +172,24 @@ export async function apiDownload(
 export async function apiBlob(
   path: string,
 ): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "GET",
-    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    credentials: "include",
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: "GET",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      credentials: "include",
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") {
+      throw new Error("The file took too long to open. Please try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     const err: ApiError = new Error(

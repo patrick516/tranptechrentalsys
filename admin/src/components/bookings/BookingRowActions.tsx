@@ -26,7 +26,7 @@ export default function BookingRowActions({
         <Button
           size="sm"
           variant="ghost"
-          className="text-red-600 hover:bg-red-50 hover:text-red-700"
+          className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950 dark:hover:text-red-300"
           onClick={() => onCancel(booking)}
         >
           Cancel

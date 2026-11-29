@@ -82,7 +82,7 @@ function BootScreen({
     <div
       role="status"
       aria-live="polite"
-      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center font-sans"
+      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center font-sans dark:bg-slate-950"
     >
       <img
         src="/images/RentalsLogo.png"
@@ -93,19 +93,19 @@ function BootScreen({
       />
       {failed ? (
         <>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600 dark:text-slate-300">
             Could not reach the server. Check your connection and try again.
           </p>
           <button
             type="button"
             onClick={onRetry}
-            className="h-10 rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-brand-navy hover:bg-slate-50"
+            className="h-10 rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-brand-navy hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           >
             Try again
           </button>
         </>
       ) : (
-        <p className="text-sm text-slate-500">Checking system…</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Checking system…</p>
       )}
     </div>
   );

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const fieldClass =
-  "h-11 border-slate-300 bg-white shadow-none placeholder:text-slate-400 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25";
+  "h-11 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-none placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -86,7 +86,7 @@ export default function LoginPage() {
               onClick={() => setShowPassword((v) => !v)}
               aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword}
-              className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+              className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 dark:text-slate-400 hover:text-brand-navy dark:hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
             >
               {showPassword ? (
                 <EyeOff className="h-4 w-4" aria-hidden />
@@ -95,14 +95,14 @@ export default function LoginPage() {
               )}
             </button>
           </div>
-          {capsOn && <p className="text-xs text-slate-500">Caps Lock is on.</p>}
+          {capsOn && <p className="text-xs text-slate-500 dark:text-slate-400">Caps Lock is on.</p>}
         </div>
 
         {error && (
           <p
             id="login-error"
             role="alert"
-            className="flex items-start gap-2 text-sm text-red-600"
+            className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>{error}</span>

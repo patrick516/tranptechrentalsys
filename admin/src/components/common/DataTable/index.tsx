@@ -30,7 +30,7 @@ export default function DataTable<T>({
       <table className="w-full border-collapse text-left text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
-          <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wider text-slate-500">
+          <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wider text-slate-500 dark:border-slate-700 dark:text-slate-400">
             {columns.map((col) => (
               <th
                 key={col.key}
@@ -45,7 +45,7 @@ export default function DataTable<T>({
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="py-10 text-center text-slate-500">
+              <td colSpan={columns.length} className="py-10 text-center text-slate-500 dark:text-slate-400">
                 {emptyText}
               </td>
             </tr>
@@ -53,7 +53,7 @@ export default function DataTable<T>({
             rows.map((row) => (
               <tr
                 key={rowKey(row)}
-                className="border-b border-slate-100 last:border-0 hover:bg-slate-50"
+                className="border-b border-slate-100 last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60"
               >
                 {columns.map((col) => (
                   <td key={col.key} className={`py-3 pr-4 last:pr-0 ${alignClass(col.align)}`}>

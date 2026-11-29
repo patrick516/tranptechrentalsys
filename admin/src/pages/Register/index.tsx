@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const fieldClass =
-  "h-11 border-slate-300 bg-white shadow-none placeholder:text-slate-400 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25";
+  "h-11 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 shadow-none placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -51,7 +51,7 @@ export default function RegisterPage() {
       subtitle="No accounts exist yet. Create the first one."
       footer="One-time setup · closes as soon as this account exists"
     >
-      <div className="mb-6 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+      <div className="mb-6 flex items-start gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4 text-sm text-slate-600 dark:text-slate-300">
         <ShieldCheck
           className="mt-0.5 h-4 w-4 shrink-0 text-primary"
           aria-hidden
@@ -119,7 +119,7 @@ export default function RegisterPage() {
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
                 aria-pressed={showPassword}
-                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-500 dark:text-slate-400 hover:text-brand-navy dark:hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" aria-hidden />
@@ -129,7 +129,7 @@ export default function RegisterPage() {
               </button>
             </div>
             {tooShort && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Use at least 10 characters.
               </p>
             )}
@@ -151,7 +151,7 @@ export default function RegisterPage() {
               className={fieldClass}
             />
             {mismatch && (
-              <p className="text-xs text-red-600">Passwords do not match.</p>
+              <p className="text-xs text-red-600 dark:text-red-400">Passwords do not match.</p>
             )}
           </div>
         </div>
@@ -159,7 +159,7 @@ export default function RegisterPage() {
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 text-sm text-red-600"
+            className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>{error}</span>

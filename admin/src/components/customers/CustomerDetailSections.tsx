@@ -9,7 +9,7 @@ import type { Contact } from "../../types";
 import type { CustomerDetail, InteractionItem } from "../../types/customer";
 import { channelLabel } from "./customerOptions";
 
-const LIST = "divide-y divide-slate-100 border-y border-slate-100";
+const LIST = "divide-y divide-slate-100 border-y border-slate-100 dark:divide-slate-800 dark:border-slate-800";
 const NETWORKS: Record<string, string> = { AIRTEL: "Airtel", TNM: "TNM", OTHER: "Other" };
 
 // An ISO timestamp as a Blantyre business date (YYYY-MM-DD).
@@ -37,7 +37,7 @@ export function Section({ title, action, children }: { title: string; action?: R
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-2 text-sm text-slate-500">{children}</p>;
+  return <p className="py-2 text-sm text-slate-500 dark:text-slate-400">{children}</p>;
 }
 
 export function ContactsSection({ contacts }: { contacts: Contact[] }) {
@@ -52,13 +52,13 @@ export function ContactsSection({ contacts }: { contacts: Contact[] }) {
               <div>
                 <p className="font-medium">
                   {c.name}
-                  {c.isPrimary && <span className="ml-2 text-xs font-normal text-slate-500">Primary</span>}
+                  {c.isPrimary && <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">Primary</span>}
                 </p>
-                {c.role && <p className="text-xs text-slate-500">{c.role}</p>}
+                {c.role && <p className="text-xs text-slate-500 dark:text-slate-400">{c.role}</p>}
               </div>
               <div className="text-right">
                 <p className="tabular-nums">{c.phone}</p>
-                <p className="text-xs text-slate-500">{NETWORKS[c.network ?? "OTHER"] ?? "Other"}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{NETWORKS[c.network ?? "OTHER"] ?? "Other"}</p>
               </div>
             </li>
           ))}
@@ -79,7 +79,7 @@ export function BookingsSection({ bookings }: { bookings: CustomerDetail["bookin
             <li key={b._id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
               <div>
                 <p className="font-medium tabular-nums">{b.code}</p>
-                <p className="text-xs tabular-nums text-slate-500">
+                <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                   {b.startDate} → {b.endDate} · {b.qty} chairs
                 </p>
               </div>
@@ -104,7 +104,7 @@ export function PaymentsSection({ payments }: { payments: CustomerDetail["paymen
             <li key={p._id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
               <div>
                 <p className="tabular-nums">{p.paidDate}</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {p.method} · {p.status}
                 </p>
               </div>
@@ -127,13 +127,13 @@ export function LedgerSection({ entries }: { entries: CustomerDetail["ledgerEntr
         <ul className={LIST}>
           {recent.map((e) => (
             <li key={e._id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-              <div className={e.voidedAt ? "text-slate-400 line-through" : ""}>
+              <div className={e.voidedAt ? "text-slate-400 line-through dark:text-slate-500" : ""}>
                 <p>{e.description}</p>
-                <p className="text-xs tabular-nums text-slate-500">
+                <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                   {e.date} · {e.type}
                 </p>
               </div>
-              <p className={`tabular-nums ${e.voidedAt ? "text-slate-400 line-through" : "font-medium"}`}>
+              <p className={`tabular-nums ${e.voidedAt ? "text-slate-400 line-through dark:text-slate-500" : "font-medium"}`}>
                 {formatMK(e.amount)}
               </p>
             </li>
@@ -163,7 +163,7 @@ export function InteractionsSection({ items, onLog }: { items: InteractionItem[]
           {sorted.map((item) => (
             <li key={item._id} className="py-2.5 text-sm">
               <p>{item.summary}</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {channelLabel(item.channel)} · {dateInBlantyre(item.createdAt)}
                 {item.followUpDate ? ` · follow up ${item.followUpDate}` : ""}
               </p>

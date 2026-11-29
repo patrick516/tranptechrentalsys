@@ -29,14 +29,14 @@ interface MessageLogRow {
 }
 
 const STATUS_TONE: Record<string, string> = {
-  SENT: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  DELIVERED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  READ: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  FAILED: "bg-red-50 text-red-700 border-red-200",
-  QUEUED: "bg-slate-50 text-slate-600 border-slate-200",
-  SENDING: "bg-amber-50 text-amber-700 border-amber-200",
+  SENT: "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900",
+  DELIVERED: "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900",
+  READ: "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900",
+  FAILED: "bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border-red-200 dark:border-red-900",
+  QUEUED: "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700",
+  SENDING: "bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900",
   RECEIVED: "bg-sky-50 text-sky-700 border-sky-200",
-  PENDING: "bg-slate-50 text-slate-600 border-slate-200",
+  PENDING: "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700",
 };
 
 export default function MessagesPage() {
@@ -92,31 +92,31 @@ export default function MessagesPage() {
     {
       key: "createdAt",
       header: "Sent",
-      render: (d) => <span className="tabular-nums text-slate-600">{d.createdAt}</span>,
+      render: (d) => <span className="tabular-nums text-slate-600 dark:text-slate-300">{d.createdAt}</span>,
     },
     {
       key: "direction",
       header: "Dir",
       render: (d) => (
-        <span className="text-slate-500" title={d.direction === "IN" ? "Received" : "Sent"}>
+        <span className="text-slate-500 dark:text-slate-400" title={d.direction === "IN" ? "Received" : "Sent"}>
           {d.direction === "IN" ? "In" : "Out"}
         </span>
       ),
     },
     { key: "toPhone", header: "Number", render: (d) => <span className="tabular-nums">{d.toPhone}</span> },
-    { key: "channel", header: "Channel", render: (d) => <span className="text-slate-600">{d.channel}</span> },
+    { key: "channel", header: "Channel", render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.channel}</span> },
     {
       key: "status",
       header: "Status",
       render: (d) => (
         <span className="inline-flex flex-col gap-1">
           <span
-            className={`inline-flex w-fit rounded border px-2 py-0.5 text-xs font-medium ${STATUS_TONE[d.status] || "border-slate-200 bg-slate-50 text-slate-600"}`}
+            className={`inline-flex w-fit rounded border px-2 py-0.5 text-xs font-medium ${STATUS_TONE[d.status] || "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300"}`}
           >
             {d.status}
           </span>
           {d.status === "FAILED" && d.error && (
-            <span className="max-w-56 text-[11px] leading-snug text-red-600">{d.error}</span>
+            <span className="max-w-56 text-[11px] leading-snug text-red-600 dark:text-red-400">{d.error}</span>
           )}
         </span>
       ),
@@ -124,7 +124,7 @@ export default function MessagesPage() {
     {
       key: "body",
       header: "Message",
-      render: (d) => <span className="line-clamp-2 text-slate-600">{d.body}</span>,
+      render: (d) => <span className="line-clamp-2 text-slate-600 dark:text-slate-300">{d.body}</span>,
     },
   ];
 
@@ -136,13 +136,13 @@ export default function MessagesPage() {
 
       <div className="space-y-6">
         {feedback && (
-          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700">
+          <p role="status" className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
           </p>
         )}
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
@@ -186,7 +186,7 @@ export default function MessagesPage() {
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Hello, a reminder about your chair rental booking and outstanding balance…"
               />
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 WhatsApp sends must match an approved template when the provider is
                 configured; free-form text works in log mode.
               </p>

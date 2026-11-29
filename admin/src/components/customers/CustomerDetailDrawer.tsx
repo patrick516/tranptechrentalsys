@@ -68,7 +68,7 @@ export default function CustomerDetailDrawer({ customerId, onClose }: CustomerDe
     <Sheet open={customerId !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader className="pr-8">
-          <p className="text-xs tabular-nums text-slate-500">{customer?.code ?? "\u00a0"}</p>
+          <p className="text-xs tabular-nums text-slate-500 dark:text-slate-400">{customer?.code ?? "\u00a0"}</p>
           <SheetTitle>{customer?.name ?? "Customer"}</SheetTitle>
           <SheetDescription>
             {customer ? `${typeLabel(customer.type)} · ${customer.area || "No area"}` : "Loading…"}
@@ -77,7 +77,7 @@ export default function CustomerDetailDrawer({ customerId, onClose }: CustomerDe
 
         {!detail ? (
           error ? (
-            <p role="alert" className="mt-6 flex flex-wrap items-start gap-x-2 text-sm text-red-600">
+            <p role="alert" className="mt-6 flex flex-wrap items-start gap-x-2 text-sm text-red-600 dark:text-red-400">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>{error}</span>
               {customerId && (
@@ -95,7 +95,7 @@ export default function CustomerDetailDrawer({ customerId, onClose }: CustomerDe
               )}
             </p>
           ) : (
-            <p role="status" className="mt-6 flex items-center gap-2 text-sm text-slate-500">
+            <p role="status" className="mt-6 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               Loading customer…
             </p>
@@ -103,15 +103,15 @@ export default function CustomerDetailDrawer({ customerId, onClose }: CustomerDe
         ) : (
           <div className="mt-6 space-y-8">
             {feedback && (
-              <p role="status" className="flex items-start gap-2 text-sm text-green-700">
+              <p role="status" className="flex items-start gap-2 text-sm text-green-700 dark:text-green-400">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 {feedback}
               </p>
             )}
 
-            <div className="flex items-end justify-between gap-4 border-y border-slate-200 py-4">
+            <div className="flex items-end justify-between gap-4 border-y border-slate-200 dark:border-slate-700 py-4">
               <div>
-                <p className="text-sm text-slate-500">Current balance</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Current balance</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">{formatMK(detail.balance)}</p>
               </div>
               <CustomerStatus status={detail.customer.status} />

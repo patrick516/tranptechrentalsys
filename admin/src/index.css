@@ -17,6 +17,12 @@
     background-color: #ffffff;
     color: #101d29;
   }
+
+  /* Class-based dark theme (toggled on <html> by ThemeContext) */
+  .dark body {
+    background-color: #0f172a;
+    color: #e2e8f0;
+  }
 }
 
 /* Keep autofilled inputs white instead of Chrome's pale blue */
@@ -26,6 +32,14 @@ input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
   -webkit-text-fill-color: #101d29;
   transition: background-color 9999s ease-in-out 0s;
+}
+
+/* …and dark slate when the dark theme is active */
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #1e293b inset;
+  -webkit-text-fill-color: #e2e8f0;
 }
 
 /* Hide scrollbars while keeping scrolling functional */

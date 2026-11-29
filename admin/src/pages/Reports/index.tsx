@@ -212,13 +212,13 @@ export default function ReportsPage() {
       render: (d) => <span className="tabular-nums">{d.code}</span>,
     },
     { key: "name", header: "Customer", render: (d) => <span className="font-medium">{d.name}</span> },
-    { key: "bookings", header: "Bookings", render: (d) => <span className="text-xs text-slate-500">{(d.bookingCodes || []).join(", ") || "–"}</span> },
+    { key: "bookings", header: "Bookings", render: (d) => <span className="text-xs text-slate-500 dark:text-slate-400">{(d.bookingCodes || []).join(", ") || "–"}</span> },
     {
       key: "days",
       header: "Days late",
       align: "right",
       render: (d) => (
-        <span className={d.daysOverdue > 30 ? "font-semibold text-red-600 tabular-nums" : "tabular-nums"}>
+        <span className={d.daysOverdue > 30 ? "font-semibold text-red-600 dark:text-red-400 tabular-nums" : "tabular-nums"}>
           {d.daysOverdue > 0 ? d.daysOverdue : "–"}
         </span>
       ),
@@ -234,8 +234,8 @@ export default function ReportsPage() {
   const paymentColumns: Column<CollectionsData["payments"][number]>[] = [
     { key: "date", header: "Date", render: (d) => <span className="tabular-nums">{d.date}</span> },
     { key: "customer", header: "Customer", render: (d) => <span className="font-medium">{d.customerName || "–"}</span> },
-    { key: "method", header: "Method", render: (d) => <span className="text-slate-600">{METHOD_LABELS[d.method] || d.method}</span> },
-    { key: "booking", header: "Booking", render: (d) => <span className="tabular-nums text-slate-600">{d.bookingCode || "–"}</span> },
+    { key: "method", header: "Method", render: (d) => <span className="text-slate-600 dark:text-slate-300">{METHOD_LABELS[d.method] || d.method}</span> },
+    { key: "booking", header: "Booking", render: (d) => <span className="tabular-nums text-slate-600 dark:text-slate-300">{d.bookingCode || "–"}</span> },
     {
       key: "amount",
       header: "Amount",
@@ -295,7 +295,7 @@ export default function ReportsPage() {
 
       <div className="space-y-6">
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
@@ -304,9 +304,9 @@ export default function ReportsPage() {
           <div role="status" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <span className="sr-only">Loading reports…</span>
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} aria-hidden className="animate-pulse rounded-lg border border-slate-200 p-5">
-                <div className="h-3 w-28 rounded bg-slate-100" />
-                <div className="mt-4 h-7 w-32 rounded bg-slate-100" />
+              <div key={i} aria-hidden className="animate-pulse rounded-lg border border-slate-200 dark:border-slate-700 p-5">
+                <div className="h-3 w-28 rounded bg-slate-100 dark:bg-slate-800" />
+                <div className="mt-4 h-7 w-32 rounded bg-slate-100 dark:bg-slate-800" />
               </div>
             ))}
           </div>

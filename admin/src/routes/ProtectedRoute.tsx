@@ -9,7 +9,7 @@ function Centered({ children }: { children: React.ReactNode }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center"
+      className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center dark:bg-slate-950"
     >
       <img
         src="/images/RentalsLogo.png"
@@ -33,7 +33,7 @@ export default function ProtectedRoute({
   if (loading) {
     return (
       <Centered>
-        <p className="text-sm text-slate-500">Checking session…</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Checking session…</p>
       </Centered>
     );
   }
@@ -42,7 +42,7 @@ export default function ProtectedRoute({
   if (setupError) {
     return (
       <Centered>
-        <p className="text-sm text-slate-600">Could not reach the server.</p>
+        <p className="text-sm text-slate-600 dark:text-slate-300">Could not reach the server.</p>
         <Button variant="outline" onClick={retrySetup}>
           Try again
         </Button>
@@ -52,7 +52,7 @@ export default function ProtectedRoute({
   if (needsSetup === null) {
     return (
       <Centered>
-        <p className="text-sm text-slate-500">Checking setup…</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Checking setup…</p>
       </Centered>
     );
   }

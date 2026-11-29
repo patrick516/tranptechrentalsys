@@ -15,7 +15,7 @@ export default function Sidebar({ groups, activeTab, onSelectTab }: SidebarProps
       {groups.map((group, index) => (
         <div key={group.label ?? index}>
           {group.label && (
-            <p className="mb-1 px-3 text-xs font-medium uppercase tracking-wider text-slate-500">
+            <p className="mb-1 px-3 text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {group.label}
             </p>
           )}
@@ -33,8 +33,8 @@ export default function Sidebar({ groups, activeTab, onSelectTab }: SidebarProps
                       "flex w-full items-center gap-3 rounded-r-md border-l-2 px-3 py-2 text-left text-sm transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                       active
-                        ? "border-primary font-semibold text-primary"
-                        : "border-transparent font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-navy"
+                        ? "border-primary font-semibold text-primary dark:border-blue-400 dark:text-blue-400"
+                        : "border-transparent font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-navy dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                     )}
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden />

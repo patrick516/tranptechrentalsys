@@ -24,7 +24,7 @@ export default function Chart({
   return (
     <Panel title={title}>
       {items.length === 0 ? (
-        <p className="text-sm text-slate-500">{emptyText}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{emptyText}</p>
       ) : (
         <ul className="space-y-4">
           {items.map((item) => {
@@ -33,8 +33,8 @@ export default function Chart({
             return (
               <li key={item.label}>
                 <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
-                  <span className="truncate text-slate-600">{item.label}</span>
-                  <span className="font-semibold tabular-nums text-brand-navy">
+                  <span className="truncate text-slate-600 dark:text-slate-300">{item.label}</span>
+                  <span className="font-semibold tabular-nums text-brand-navy dark:text-slate-100">
                     {formatValue(value)}
                   </span>
                 </div>
@@ -44,7 +44,7 @@ export default function Chart({
                   aria-valuemin={0}
                   aria-valuemax={maxValue}
                   aria-valuenow={value}
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
                 >
                   <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
                 </div>

@@ -42,7 +42,7 @@ export default function SelectField({
       {label && (
         <Label htmlFor={id} className="mb-1.5 block">
           {label}
-          {required && <span className="ml-0.5 text-red-600">*</span>}
+          {required && <span className="ml-0.5 text-red-600 dark:text-red-400">*</span>}
         </Label>
       )}
       <Select value={value} onValueChange={onValueChange} disabled={disabled}>

@@ -174,7 +174,7 @@ export default function FilesPage() {
           <>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
                 aria-hidden
               />
               <Input
@@ -203,13 +203,13 @@ export default function FilesPage() {
 
       <div className="space-y-6">
         {feedback && (
-          <p role="status" className="flex items-start gap-2 text-sm text-green-700">
+          <p role="status" className="flex items-start gap-2 text-sm text-green-700 dark:text-green-400">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
           </p>
         )}
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
@@ -241,30 +241,30 @@ export default function FilesPage() {
               action={`${files.length} file${files.length === 1 ? "" : "s"}`}
             >
               {loading ? (
-                <div className="flex items-center gap-2 py-10 text-sm text-slate-500">
+                <div className="flex items-center gap-2 py-10 text-sm text-slate-500 dark:text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Loading files…
                 </div>
               ) : files.length === 0 ? (
-                <div className="py-10 text-center text-sm text-slate-500">
+                <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
                   Nothing filed in this folder yet.
                 </div>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                   {files.map((f) => (
                     <li
                       key={f._id}
                       className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
                     >
                       <FileText
-                        className="h-4 w-4 shrink-0 text-slate-400"
+                        className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500"
                         aria-hidden
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-brand-navy">
+                        <p className="truncate text-sm font-medium text-brand-navy dark:text-slate-100">
                           {f.title}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                        <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                           {KIND_LABELS[f.kind] || f.kind} · {f.folder} ·{" "}
                           {f.createdAt ? String(f.createdAt).slice(0, 10) : "–"} ·{" "}
                           {formatBytes(f.sizeBytes)}
@@ -347,9 +347,9 @@ export default function FilesPage() {
             type="file"
             accept="image/png,image/jpeg,image/webp,application/pdf,text/csv,text/plain,.docx"
             onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-navy hover:file:bg-slate-200"
+            className="block w-full text-sm text-slate-600 dark:text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 dark:file:bg-slate-800 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-brand-navy dark:file:text-slate-100 hover:file:bg-slate-200 dark:hover:file:bg-slate-700"
           />
-          <p className="text-xs text-slate-500">PNG, JPG, WEBP, PDF, CSV or DOCX · up to 5 MB</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">PNG, JPG, WEBP, PDF, CSV or DOCX · up to 5 MB</p>
         </div>
       </FormDialog>
 

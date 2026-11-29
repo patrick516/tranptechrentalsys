@@ -29,7 +29,7 @@ function SidebarPanel({
   closeRef,
 }: PanelProps) {
   return (
-    <div className="flex h-full flex-col bg-white">
+    <div className="flex h-full flex-col bg-white dark:bg-slate-900">
       <div className="relative flex items-start justify-center px-5 pb-4 pt-5">
         <div className="flex flex-col items-center text-center">
           <img
@@ -39,7 +39,7 @@ function SidebarPanel({
             height={60}
             className="h-10 w-auto"
           />
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Blantyre &middot; MK Ledger
           </p>
         </div>
@@ -50,7 +50,7 @@ function SidebarPanel({
             type="button"
             onClick={onClose}
             aria-label="Close menu"
-            className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-50 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-50 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -66,8 +66,8 @@ function SidebarPanel({
       </div>
 
       {/* No user profile or sign-out section here. */}
-      <div className="border-t border-slate-100 px-5 py-3">
-        <p className="truncate text-xs text-slate-400">
+      <div className="border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+        <p className="truncate text-xs text-slate-400 dark:text-slate-500">
           TranpTech Rentals Administration
         </p>
       </div>
@@ -112,10 +112,10 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen bg-white font-sans text-brand-navy">
+    <div className="min-h-screen bg-white font-sans text-brand-navy dark:bg-slate-950 dark:text-slate-100">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:border focus:border-slate-300 focus:bg-white focus:px-3 focus:py-2 focus:text-sm"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:border focus:border-slate-300 focus:bg-white focus:px-3 focus:py-2 focus:text-sm dark:focus:border-slate-600 dark:focus:bg-slate-900 dark:focus:text-slate-100"
       >
         Skip to content
       </a>
@@ -124,7 +124,7 @@ export default function AdminLayout({
         <GlobalTopbar onMenuClick={() => setMenuOpen(true)} />
       </div>
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-slate-200 bg-white md:flex">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900">
         <SidebarPanel activeTab={activeTab} onSelectTab={onSelectTab} />
       </aside>
 
@@ -143,7 +143,7 @@ export default function AdminLayout({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation"
-            className="absolute inset-y-0 left-0 w-72 max-w-[85%] bg-white shadow-xl"
+            className="absolute inset-y-0 left-0 w-72 max-w-[85%] bg-white shadow-xl dark:bg-slate-900"
           >
             <SidebarPanel
               activeTab={activeTab}
@@ -156,7 +156,11 @@ export default function AdminLayout({
       )}
 
       {/* Main page content */}
-      <main id="main" className="min-w-0 pt-16 md:pl-64">
+
+      <main
+        id="main"
+        className="force-light min-h-screen min-w-0 bg-white pt-16 text-brand-navy md:pl-64"
+      >
         <div className="mx-auto w-full max-w-7xl p-4 md:p-8">{children}</div>
       </main>
     </div>

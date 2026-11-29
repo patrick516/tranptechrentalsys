@@ -105,7 +105,7 @@ Base: `/api/v1`
 | `stock` | `GET /availability`, `GET /movements`, `POST /movements` |
 | `messages` | `GET /` (filters incl. `status=FAILED`), `POST /` |
 | `dashboard` | `GET /summary` |
-| `reports` | `GET /dashboard`, `GET /debtors`, `POST /run-daily-job`, `GET /trends`, `GET /summary`, `GET /ageing`, `GET /collections`, `GET /utilisation`, `GET /export` |
+| `reports` | `GET /dashboard`, `GET /debtors`, `POST /run-daily-job`, `GET /trends`, `GET /summary`, `GET /ageing`, `GET /collections`, `GET /utilisation`, `GET /export`, `GET /export/pdf` |
 | `files` | `GET /tree`, `GET /`, `POST /upload`, `GET /:id/content`, `POST /` (register a document record for a file stored elsewhere) |
 | `documents` | `GET /`, `POST /` (legacy upload path) |
 | `exports` | `GET /customer/:customerId/statement` |
@@ -241,9 +241,18 @@ Folder layout (`files/folders.js`, spec 9.3):
 | `GET /reports/collections?from&to` | expected vs collected per day |
 | `GET /reports/utilisation?from&to` | chairs out ÷ chairs owned |
 | `GET /reports/export?report=…&from&to` | CSV (`text/csv`, `Content-Disposition: attachment`) |
+| `GET /reports/export/pdf?from&to` | detailed period report as PDF (`application/pdf`, `TranpTech_Report_<from>_<to>.pdf`, roles ADMIN/VIEWER) |
 
 CSV builders: `buildCsv()` + `CSV_REPORTS` (summary, debtors, ageing, collections,
 utilisation, bookings, payments).
+
+The PDF is built by `services/exports/reportPdf.js` (`loadReportBundle()` +
+`generateReportPdfBuffer()`, pdfkit): cover block, money in the period,
+bookings/chairs/frequency (weekly + weekday tables), booking detail with a
+totals row, all customers' details, ageing and top debtors, payments received,
+fleet utilisation, and an "important information" highlights section. Page
+numbers are stamped after layout via `bufferPages` + `switchToPage` (a
+`pageAdded` handler must not draw text — it re-enters the line wrapper mid-break).
 
 ## 11. Security notes
 

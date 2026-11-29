@@ -56,20 +56,21 @@ export default function ExtendDialog({ open, onOpenChange, booking, today, onExt
         </FormField>
       </div>
 
-      <dl className="grid grid-cols-2 gap-y-2 border-t border-slate-200 pt-4 text-sm">
-        <dt className="text-slate-500">Current end date</dt>
+      <dl className="grid grid-cols-2 gap-y-2 border-t border-slate-200 pt-4 text-sm dark:border-slate-700">
+        <dt className="text-slate-500 dark:text-slate-400">Current end date</dt>
         <dd className="text-right tabular-nums">{booking.endDate}</dd>
-        <dt className="text-slate-500">New end date</dt>
+        <dt className="text-slate-500 dark:text-slate-400">New end date</dt>
         <dd className="text-right font-medium tabular-nums">{valid ? addDays(booking.endDate, n ?? 0) : "–"}</dd>
-        <dt className="text-slate-500">Chairs still out</dt>
+        <dt className="text-slate-500 dark:text-slate-400">Chairs still out</dt>
         <dd className="text-right tabular-nums">{booking.qtyOut}</dd>
-        <dt className="text-slate-500">Extension charge (estimate)</dt>
+        <dt className="text-slate-500 dark:text-slate-400">Extension charge (estimate)</dt>
         <dd className="text-right font-semibold tabular-nums">
           {valid ? formatMK(booking.qtyOut * booking.ratePerChairPerDay * (n ?? 0)) : "–"}
         </dd>
       </dl>
-      <p className="text-xs text-slate-500">
-        If it is not paid by the end of {requestedDate || "that day"}, a late fee of {formatMK(booking.lateFeePerDay)} per day applies.
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        If it is not paid by the end of {requestedDate || "that day"}, a late fee of {formatMK(booking.lateFeePerDay)} per day applies
+        (the rate stored on this booking when it was created — later Settings changes affect new bookings only).
       </p>
     </FormDialog>
   );

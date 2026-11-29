@@ -32,6 +32,7 @@ const movementBodySchema = z.object({
     "WRITE_OFF",
   ]),
   qty: z.number().int().positive(),
+  costPerChair: z.number().int().nonnegative().optional().default(0),
   bookingId: z.string().optional().nullable(),
   note: z.string().trim().max(500).optional().default(""),
 });
@@ -104,6 +105,7 @@ router.post(
       const date = req.body.date || toBusinessDate();
       const movement = await StockMovement.create({
         ...req.body,
+        costPerChair: req.body.type === "PURCHASE" ? req.body.costPerChair : 0,
         date,
         createdBy: req.user._id,
       });
@@ -113,7 +115,12 @@ router.post(
         action: "STOCK_MOVEMENT_CREATED",
         entityType: "STOCK_MOVEMENT",
         entityId: movement._id,
-        after: { type: movement.type, qty: movement.qty, date: movement.date },
+        after: {
+          type: movement.type,
+          qty: movement.qty,
+          date: movement.date,
+          costPerChair: movement.costPerChair || 0,
+        },
         req,
       });
 

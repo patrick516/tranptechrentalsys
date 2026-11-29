@@ -84,7 +84,7 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
         </DialogHeader>
 
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500">{mimeType || "…"}</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{mimeType || "…"}</span>
           {url && (
             <Button variant="outline" size="sm" onClick={openInNewTab}>
               <ExternalLink aria-hidden />
@@ -93,41 +93,41 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
           )}
         </div>
 
-        <div className="max-h-[65vh] overflow-auto rounded-md border border-slate-200 bg-slate-50">
+        <div className="max-h-[65vh] overflow-auto rounded-md border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
           {loading && (
-            <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500 dark:text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               Opening file…
             </div>
           )}
 
           {error && (
-            <p role="alert" className="flex items-start gap-2 p-6 text-sm text-red-600">
+            <p role="alert" className="flex items-start gap-2 p-6 text-sm text-red-600 dark:text-red-400">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               {error}
             </p>
           )}
 
           {!loading && !error && url && isImage && (
-            <img src={url} alt={title} className="mx-auto max-h-[65vh] bg-white" />
+            <img src={url} alt={title} className="mx-auto max-h-[65vh] bg-white dark:bg-slate-800" />
           )}
 
           {!loading && !error && url && isPdf && (
             <iframe
               src={url}
               title={title}
-              className="h-[65vh] w-full bg-white"
+              className="h-[65vh] w-full bg-white dark:bg-slate-800"
             />
           )}
 
           {!loading && !error && url && !isImage && !isPdf && (
-            <p className="p-6 text-sm text-slate-600">
+            <p className="p-6 text-sm text-slate-600 dark:text-slate-300">
               This file type opens in the browser. Use “Open in a new tab” above.
             </p>
           )}
 
           {!loading && !error && text && (
-            <pre className="whitespace-pre-wrap p-4 font-mono text-xs text-brand-navy">
+            <pre className="whitespace-pre-wrap p-4 font-mono text-xs text-brand-navy dark:text-slate-100">
               {text}
             </pre>
           )}

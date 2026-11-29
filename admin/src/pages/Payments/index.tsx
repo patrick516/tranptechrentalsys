@@ -212,7 +212,7 @@ export default function PaymentsPage() {
       key: "paidDate",
       header: "Date",
       render: (d) => (
-        <span className="tabular-nums text-slate-600">{d.paidDate}</span>
+        <span className="tabular-nums text-slate-600 dark:text-slate-300">{d.paidDate}</span>
       ),
     },
     {
@@ -225,13 +225,13 @@ export default function PaymentsPage() {
     {
       key: "method",
       header: "Method",
-      render: (d) => <span className="text-slate-600">{d.method}</span>,
+      render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.method}</span>,
     },
     {
       key: "reference",
       header: "Reference",
       render: (d) => (
-        <span className="tabular-nums text-slate-500">
+        <span className="tabular-nums text-slate-500 dark:text-slate-400">
           {d.reference || "–"}
         </span>
       ),
@@ -251,7 +251,7 @@ export default function PaymentsPage() {
       key: "date",
       header: "Date",
       render: (d) => (
-        <span className="tabular-nums text-slate-600">{d.date}</span>
+        <span className="tabular-nums text-slate-600 dark:text-slate-300">{d.date}</span>
       ),
     },
     {
@@ -264,13 +264,13 @@ export default function PaymentsPage() {
     {
       key: "type",
       header: "Type",
-      render: (d) => <span className="text-slate-600">{d.type}</span>,
+      render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.type}</span>,
     },
     {
       key: "description",
       header: "Reason",
       render: (d) => (
-        <span className="text-slate-600">
+        <span className="text-slate-600 dark:text-slate-300">
           {d.description || d.reason || "–"}
         </span>
       ),
@@ -281,7 +281,7 @@ export default function PaymentsPage() {
       align: "right",
       render: (d) => (
         <span
-          className={`font-semibold tabular-nums ${d.amount < 0 ? "text-red-600" : ""}`}
+          className={`font-semibold tabular-nums ${d.amount < 0 ? "text-red-600 dark:text-red-400" : ""}`}
         >
           {formatMK(d.amount)}
         </span>
@@ -304,9 +304,9 @@ export default function PaymentsPage() {
         title="Payments & ledger"
         subtitle="Record money received and post adjustments or fee waivers"
         rightSlot={
-          <span className="text-sm text-slate-500">
+          <span className="text-sm text-slate-500 dark:text-slate-400">
             Today:{" "}
-            <span className="font-semibold text-slate-900 tabular-nums">
+            <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
               {formatMK(todayTotal)}
             </span>
           </span>
@@ -317,7 +317,7 @@ export default function PaymentsPage() {
         {feedback && (
           <p
             role="status"
-            className="flex items-start gap-2 text-sm text-emerald-700"
+            className="flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {feedback}
@@ -326,7 +326,7 @@ export default function PaymentsPage() {
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 text-sm text-red-600"
+            className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
@@ -336,7 +336,7 @@ export default function PaymentsPage() {
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           <Panel
             title="Record payment"
-            action={<Receipt className="h-4 w-4 text-slate-400" aria-hidden />}
+            action={<Receipt className="h-4 w-4 text-slate-400 dark:text-slate-500" aria-hidden />}
           >
             <form onSubmit={handleRecordPayment} className="space-y-4 p-5">
               <SelectField
@@ -351,28 +351,28 @@ export default function PaymentsPage() {
               />
 
               {balance && (
-                <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-center">
+                <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 text-center">
                   <div>
-                    <p className="text-xs text-slate-500">Charged</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Charged</p>
                     <p className="text-sm font-semibold tabular-nums">
                       {formatMK(balance.charged)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-500">Paid</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Paid</p>
                     <p className="text-sm font-semibold tabular-nums">
                       {formatMK(balance.paid)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {balance.balance < 0 ? "In credit" : "Owing"}
                     </p>
                     <p
                       className={`text-sm font-semibold tabular-nums ${
                         balance.balance > 0
-                          ? "text-red-600"
-                          : "text-emerald-700"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-emerald-700 dark:text-emerald-400"
                       }`}
                     >
                       {formatMK(Math.abs(balance.balance))}
@@ -400,7 +400,7 @@ export default function PaymentsPage() {
                     }
                   />
                   {balance && balance.balance > 0 && (
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Pre-filled with the amount owing. Edit it for a part
                       payment.
                     </p>
@@ -504,7 +504,7 @@ export default function PaymentsPage() {
         </div>
 
         {loading ? (
-          <p className="text-sm text-slate-500">Loading history…</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Loading history…</p>
         ) : (
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Panel title="Recent payments" action={`${payments.length} total`}>

@@ -20,9 +20,9 @@ interface FolderTreeProps {
 
 function Icon({ open }: { open: boolean }) {
   return open ? (
-    <FolderOpen className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+    <FolderOpen className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden />
   ) : (
-    <Folder className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+    <Folder className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden />
   );
 }
 
@@ -59,7 +59,7 @@ export default function FolderTree({
                   setExpanded((prev) => ({ ...prev, [node.path]: !open }))
                 }
                 className={cn(
-                  "flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                  "flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                   !showChevron && "invisible",
                 )}
               >
@@ -77,17 +77,17 @@ export default function FolderTree({
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                   selected
-                    ? "bg-slate-100 font-semibold text-primary"
-                    : "font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
+                    ? "bg-slate-100 font-semibold text-primary dark:bg-slate-800"
+                    : "font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-navy dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100",
                 )}
               >
                 {node.type === "kind" ? (
-                  <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                  <FileText className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden />
                 ) : (
                   <Icon open={open} />
                 )}
                 <span className="truncate">{node.label}</span>
-                <span className="ml-auto shrink-0 text-xs tabular-nums text-slate-400">
+                <span className="ml-auto shrink-0 text-xs tabular-nums text-slate-400 dark:text-slate-500">
                   {node.fileCount}
                 </span>
               </button>

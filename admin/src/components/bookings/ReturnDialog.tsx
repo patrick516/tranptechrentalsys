@@ -76,9 +76,9 @@ export default function ReturnDialog({ open, onOpenChange, booking, today, onRet
       </div>
 
       {problem ? (
-        <p className="text-sm text-red-600">{problem}</p>
+        <p className="text-sm text-red-600 dark:text-red-400">{problem}</p>
       ) : (
-        <p className="border-t border-slate-200 pt-4 text-sm text-slate-600">
+        <p className="border-t border-slate-200 pt-4 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
           {remaining === 0
             ? "All chairs are accounted for. The booking will be marked Returned."
             : `${remaining} chair${remaining === 1 ? "" : "s"} will still be out after this.`}

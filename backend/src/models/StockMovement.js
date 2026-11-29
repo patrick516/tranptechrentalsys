@@ -16,6 +16,15 @@ const stockMovementSchema = new mongoose.Schema(
         message: "qty must be a positive integer",
       },
     },
+    // Purchase price per chair in whole Kwacha (PURCHASE movements only).
+    costPerChair: {
+      type: Number,
+      default: 0,
+      validate: {
+        validator: (v) => Number.isInteger(v) && v >= 0,
+        message: "costPerChair must be a non-negative whole number",
+      },
+    },
     bookingId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Booking",

@@ -1,17 +1,40 @@
-// nivo chart wrappers. Every chart sits on a white panel with grey grid lines
-// and the same three brand colours, so mixed charts still look like one system.
+// nivo chart wrappers. Every chart sits on a panel with grey grid lines and
+// the same brand colours, so mixed charts still look like one system. Colours
+// are theme-aware so charts stay readable in dark mode too.
 import type { ReactNode } from "react";
 import { ResponsiveLine } from "@nivo/line";
 import { ResponsiveBar } from "@nivo/bar";
 import { ResponsivePie } from "@nivo/pie";
+import { useTheme } from "@/context/ThemeContext";
 
+// Same hues as the light palette, brightened so they read on dark panels.
 const CHART_COLORS = ["#005098", "#289030", "#101D29", "#64748B", "#94A3B8"];
+const CHART_COLORS_DARK = ["#3B9AE5", "#3FBF56", "#94A3B8", "#CBD5E1", "#64748B"];
 
-const axis = {
-  tickColor: "#E2E8F0",
-  tickTextColor: "#64748B",
-  legendColor: "#64748B",
-};
+// Per-render chart palette: grid/tick/tooltip colours follow the theme.
+function useChartColors() {
+  const { resolved } = useTheme();
+  const dark = resolved === "dark";
+  return {
+    dark,
+    series: dark ? CHART_COLORS_DARK : CHART_COLORS,
+    tickColor: dark ? "#334155" : "#E2E8F0",
+    tickText: dark ? "#94A3B8" : "#64748B",
+    legendText: dark ? "#94A3B8" : "#475569",
+    tooltipBg: dark ? "#1E293B" : "#FFFFFF",
+    tooltipText: dark ? "#E2E8F0" : "#101D29",
+    tooltipBorder: dark ? "#334155" : "#E2E8F0",
+    axisTheme: {
+      domain: { line: { stroke: dark ? "#334155" : "#E2E8F0" } },
+      ticks: {
+        tickColor: dark ? "#334155" : "#E2E8F0",
+        text: { fontSize: 11, fill: dark ? "#94A3B8" : "#64748B" },
+      },
+      legend: { text: { fontSize: 11, fill: dark ? "#94A3B8" : "#64748B" } },
+    },
+    emptyClass: "text-slate-500 dark:text-slate-400",
+  };
+}
 
 export interface SeriesPoint {
   x: string;
@@ -31,7 +54,7 @@ interface ChartFrameProps {
 function Frame({ height = 280, empty, children }: ChartFrameProps & { children: ReactNode }) {
   if (empty) {
     return (
-      <div className="flex h-40 items-center justify-center text-sm text-slate-500">
+      <div className="flex h-40 items-center justify-center text-sm text-slate-500 dark:text-slate-400">
         No data in this period yet.
       </div>
     );
@@ -87,11 +110,12 @@ export function TrendChart({
   const empty = series.every((s) => s.data.length === 0);
   const tickValues = thinTicks(collectX(series), 8);
   const rotate = tickValues.length > 6;
+  const c = useChartColors();
   return (
     <Frame height={height} empty={empty}>
       <ResponsiveLine
         data={series}
-        colors={CHART_COLORS.slice(0, series.length)}
+        colors={c.series.slice(0, series.length)}
         {...commonProps}
         margin={{
           ...commonProps.margin,
@@ -128,23 +152,19 @@ export function TrendChart({
             itemWidth: 110,
             itemHeight: 18,
             symbolShape: "circle",
-            itemTextColor: "#475569",
+            itemTextColor: c.legendText,
             translateX: 4,
             translateY: -8,
           },
         ]}
         theme={{
-          axis: {
-            domain: { line: { stroke: "#E2E8F0" } },
-            ticks: { ...axis, text: { fontSize: 11, fill: "#64748B" } },
-            legend: { text: { fontSize: 11, fill: "#64748B" } },
-          },
+          axis: { ...c.axisTheme },
           tooltip: {
             container: {
-              background: "#FFFFFF",
-              color: "#101D29",
+              background: c.tooltipBg,
+              color: c.tooltipText,
               fontSize: 12,
-              border: "1px solid #E2E8F0",
+              border: `1px solid ${c.tooltipBorder}`,
               borderRadius: 6,
               boxShadow: "0 4px 14px rgba(16,29,41,.12)",
             },
@@ -172,6 +192,7 @@ export function BarsChart({
   const empty = data.length === 0 || data.every((d) => !d.value);
   const tickValues = thinTicks(data.map((d) => d.label), 8);
   const rotate = tickValues.length > 6;
+  const c = useChartColors();
   return (
     <Frame height={height} empty={empty}>
       <ResponsiveBar
@@ -198,25 +219,21 @@ export function BarsChart({
         }}
         enableLabel={false}
         theme={{
-          axis: {
-            domain: { line: { stroke: "#E2E8F0" } },
-            ticks: { text: { fontSize: 11, fill: "#64748B" } },
-            legend: { text: { fontSize: 11, fill: "#64748B" } },
-          },
+          axis: { ...c.axisTheme },
           tooltip: {
             container: {
-              background: "#FFFFFF",
-              color: "#101D29",
+              background: c.tooltipBg,
+              color: c.tooltipText,
               fontSize: 12,
-              border: "1px solid #E2E8F0",
+              border: `1px solid ${c.tooltipBorder}`,
               borderRadius: 6,
             },
           },
         }}
         tooltip={({ value, indexValue }) => (
-          <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow">
-            <span className="text-slate-500">{indexValue}</span>
-            <div className="font-semibold text-brand-navy">{formatValue(Number(value))}</div>
+          <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow dark:border-slate-700 dark:bg-slate-800">
+            <span className="text-slate-500 dark:text-slate-400">{indexValue}</span>
+            <div className="font-semibold text-brand-navy dark:text-slate-100">{formatValue(Number(value))}</div>
           </div>
         )}
       />
@@ -235,18 +252,19 @@ export function DonutChart({
   height?: number;
 }) {
   const empty = data.length === 0 || data.every((d) => !d.value);
+  const c = useChartColors();
   return (
     <Frame height={height} empty={empty}>
       <ResponsivePie
         data={data}
-        colors={CHART_COLORS}
+        colors={c.series}
         margin={{ top: 10, right: 110, bottom: 10, left: 110 }}
         innerRadius={0.62}
         padAngle={1.5}
         activeOuterRadiusOffset={6}
         animate={false}
         enableArcLinkLabels
-        arcLinkLabelsTextColor="#475569"
+        arcLinkLabelsTextColor={c.legendText}
         arcLinkLabelsThickness={1}
         legends={[
           {
@@ -261,9 +279,9 @@ export function DonutChart({
           },
         ]}
         tooltip={({ datum }) => (
-          <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow">
-            <span className="text-slate-500">{String(datum.id)}</span>
-            <div className="font-semibold text-brand-navy">
+          <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow dark:border-slate-700 dark:bg-slate-800">
+            <span className="text-slate-500 dark:text-slate-400">{String(datum.id)}</span>
+            <div className="font-semibold text-brand-navy dark:text-slate-100">
               {formatValue(Number(datum.value))}
             </div>
           </div>

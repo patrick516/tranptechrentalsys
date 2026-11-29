@@ -1,10 +1,13 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   AlertCircle,
+  Banknote,
   CheckCircle2,
   Loader2,
   Plus,
+  Receipt,
   RefreshCw,
+  Scale,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest } from "../../api/client";
@@ -80,7 +83,7 @@ const debtorColumns: Column<DebtorRow>[] = [
     key: "phone",
     header: "Phone",
     render: (d) => (
-      <span className="tabular-nums text-slate-600">
+      <span className="tabular-nums text-slate-600 dark:text-slate-300">
         {d.primaryPhone || "–"}
       </span>
     ),
@@ -238,7 +241,7 @@ export default function DashboardPage() {
         {message && (
           <p
             role="status"
-            className="flex items-start gap-2 text-sm text-green-700"
+            className="flex items-start gap-2 text-sm text-green-700 dark:text-green-400"
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {message}
@@ -247,7 +250,7 @@ export default function DashboardPage() {
         {error && (
           <p
             role="alert"
-            className="flex flex-wrap items-start gap-x-2 text-sm text-red-600"
+            className="flex flex-wrap items-start gap-x-2 text-sm text-red-600 dark:text-red-400"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>{error}</span>
@@ -265,19 +268,24 @@ export default function DashboardPage() {
 
         {loading && !kpi ? <KpiGridSkeleton /> : kpi && <KpiGrid kpi={kpi} />}
 
-        {/* Range summary: how the selected period performed */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatsCard
+            tone="blue"
+            icon={Receipt}
             label={`Charged ${period.from} → ${period.to}`}
             value={formatMK(summary?.charges || 0)}
             subtext={`${summary?.bookingsCreated ?? 0} bookings created`}
           />
           <StatsCard
+            tone="green"
+            icon={Banknote}
             label="Received in period"
             value={formatMK(summary?.payments || 0)}
             subtext={`${summary?.newCustomers ?? 0} new customers`}
           />
           <StatsCard
+            tone={(summary?.net || 0) > 0 ? "red" : "green"}
+            icon={Scale}
             label="Net for the period"
             value={formatMK(summary?.net || 0)}
             subtext={
@@ -287,6 +295,8 @@ export default function DashboardPage() {
             }
           />
           <StatsCard
+            tone="teal"
+            icon={CheckCircle2}
             label="Completed bookings"
             value={summary?.bookingsCompleted ?? 0}
             subtext={`${summary?.bookingsCreated ?? 0} created in the same period`}

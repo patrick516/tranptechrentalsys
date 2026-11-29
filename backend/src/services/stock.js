@@ -18,6 +18,20 @@ function calcTotalOwned(movements = []) {
   return Math.max(0, total);
 }
 
+// Money spent on chairs: sum of PURCHASE qty x costPerChair (whole Kwacha).
+function calcTotalCost(movements = []) {
+  let total = 0;
+  let purchasedQty = 0;
+  for (const m of movements) {
+    if (m.type !== "PURCHASE") continue;
+    const qty = Number(m.qty) || 0;
+    const cost = Number(m.costPerChair) || 0;
+    purchasedQty += qty;
+    total += qty * cost;
+  }
+  return { totalCost: total, purchasedQty };
+}
+
 // Effective end date for a booking on business date `today`:
 // Overdue open bookings hold chairs until max(endDate, today)
 function getEffectiveEndDate(booking, today) {
@@ -68,8 +82,11 @@ function calcAvailabilityRange({
     (min, d) => Math.min(min, d.available),
     totalOwned,
   );
+  const { totalCost, purchasedQty } = calcTotalCost(movements);
   return {
     totalOwned,
+    totalCost,
+    purchasedQty,
     fromDate,
     toDate,
     minAvailable,
@@ -79,6 +96,7 @@ function calcAvailabilityRange({
 
 module.exports = {
   calcTotalOwned,
+  calcTotalCost,
   getEffectiveEndDate,
   calcAvailabilityRange,
 };

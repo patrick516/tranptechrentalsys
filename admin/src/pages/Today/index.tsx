@@ -89,7 +89,7 @@ export default function TodayPage() {
 
   const pickupColumns: Column<BookingRow>[] = [
     { key: "code", header: "Booking", render: (d) => <span className="font-medium tabular-nums">{d.code}</span> },
-    { key: "customer", header: "Customer", render: (d) => <span className="text-slate-600">{nameOf(d.customerId)}</span> },
+    { key: "customer", header: "Customer", render: (d) => <span className="text-slate-600 dark:text-slate-300">{nameOf(d.customerId)}</span> },
     { key: "date", header: "Start", render: (d) => <span className="tabular-nums">{d.startDate}</span> },
     { key: "qty", header: "Chairs", align: "right", render: (d) => <span className="tabular-nums">{d.qty}</span> },
     {
@@ -106,7 +106,7 @@ export default function TodayPage() {
 
   const returnColumns: Column<BookingRow>[] = [
     { key: "code", header: "Booking", render: (d) => <span className="font-medium tabular-nums">{d.code}</span> },
-    { key: "customer", header: "Customer", render: (d) => <span className="text-slate-600">{nameOf(d.customerId)}</span> },
+    { key: "customer", header: "Customer", render: (d) => <span className="text-slate-600 dark:text-slate-300">{nameOf(d.customerId)}</span> },
     { key: "due", header: "Due back", render: (d) => <span className="tabular-nums">{d.endDate}</span> },
     { key: "out", header: "Out", align: "right", render: (d) => <span className="tabular-nums">{d.qtyOut}</span> },
     {
@@ -115,18 +115,18 @@ export default function TodayPage() {
       align: "right",
       render: (d) =>
         d.endDate < today ? (
-          <span className="text-xs font-semibold text-red-600">
+          <span className="text-xs font-semibold text-red-600 dark:text-red-400">
             {Math.round((Date.parse(today) - Date.parse(d.endDate)) / 86400000)} days late
           </span>
         ) : (
-          <span className="text-xs text-slate-500">due today</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">due today</span>
         ),
     },
   ];
 
   const promiseColumns: Column<PromiseRow>[] = [
     { key: "customer", header: "Customer", render: (d) => <span className="font-medium">{nameOf(d.customerId)}</span> },
-    { key: "kind", header: "Kind", render: (d) => <span className="text-slate-600">{d.kind}</span> },
+    { key: "kind", header: "Kind", render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.kind}</span> },
     { key: "date", header: "Promised", render: (d) => <span className="tabular-nums">{d.promisedDate}</span> },
     {
       key: "amount",
@@ -138,7 +138,7 @@ export default function TodayPage() {
 
   const paymentColumns: Column<PaymentRow>[] = [
     { key: "customer", header: "Customer", render: (d) => <span className="font-medium">{nameOf(d.customerId)}</span> },
-    { key: "method", header: "Method", render: (d) => <span className="text-slate-600">{d.method}</span> },
+    { key: "method", header: "Method", render: (d) => <span className="text-slate-600 dark:text-slate-300">{d.method}</span> },
     { key: "amount", header: "Amount", align: "right", render: (d) => <span className="font-semibold tabular-nums">{formatMK(d.amount)}</span> },
   ];
 
@@ -163,7 +163,7 @@ export default function TodayPage() {
 
       <div className="space-y-6">
         {error && (
-          <p role="alert" className="flex items-start gap-2 text-sm text-red-600">
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             {error}
           </p>
@@ -176,12 +176,12 @@ export default function TodayPage() {
             { icon: PhoneCall, label: "Promises due", value: duePromises.length },
             { icon: Send, label: "Failed messages", value: failed.length },
           ].map((kpi) => (
-            <div key={kpi.label} className="rounded-lg border border-slate-200 bg-white p-5">
-              <div className="flex items-center gap-2 text-slate-500">
+            <div key={kpi.label} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
+              <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                 <kpi.icon className="h-4 w-4" aria-hidden />
                 <span className="text-sm">{kpi.label}</span>
               </div>
-              <p className="mt-2 text-3xl font-semibold tabular-nums text-brand-navy">{kpi.value}</p>
+              <p className="mt-2 text-3xl font-semibold tabular-nums text-brand-navy dark:text-slate-100">{kpi.value}</p>
             </div>
           ))}
         </div>
@@ -241,14 +241,14 @@ export default function TodayPage() {
           }
         >
           {failed.length === 0 ? (
-            <p className="text-sm text-slate-500">No failed messages.</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">No failed messages.</p>
           ) : (
             <ul className="space-y-2">
               {failed.map((m) => (
                 <li key={m._id} className="flex flex-wrap items-center gap-3 text-sm">
-                  <span className="tabular-nums text-slate-600">{m.toPhone}</span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs">{m.channel}</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-600">{m.body}</span>
+                  <span className="tabular-nums text-slate-600 dark:text-slate-300">{m.toPhone}</span>
+                  <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs">{m.channel}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-300">{m.body}</span>
                 </li>
               ))}
             </ul>
