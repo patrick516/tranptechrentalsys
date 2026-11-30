@@ -54,7 +54,7 @@ async function getBookingDetail(id) {
   const booking = await Booking.findById(id)
     .populate(
       "customerId",
-      "code name type status area contacts depositRequired",
+      "code name type status area contacts depositRequired flatPricing",
     )
     .lean();
 
@@ -103,6 +103,23 @@ async function createBooking(payload, user, req) {
       "Customer is BLOCKED from creating new bookings",
       403,
       "CUSTOMER_BLOCKED",
+    );
+  }
+
+  // Flat pricing is a per-customer arrangement (e.g. a church's member rate).
+  const flatPrice = payload.flatPricePerDay ?? null;
+  if (customer.flatPricing && !flatPrice) {
+    throw new AppError(
+      "This customer is on flat pricing: enter the flat price per day",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+  if (!customer.flatPricing && flatPrice) {
+    throw new AppError(
+      "Flat pricing is not enabled for this customer",
+      400,
+      "VALIDATION_ERROR",
     );
   }
 
@@ -155,6 +172,7 @@ async function createBooking(payload, user, req) {
     qtyLost: 0,
     qtyDamaged: 0,
     ratePerChairPerDay,
+    flatPricePerDay: flatPrice,
     lateFeePerDay,
     graceDays,
     depositHeld: payload.depositHeld || 0,
@@ -171,6 +189,7 @@ async function createBooking(payload, user, req) {
     startDate: payload.startDate,
     endDate: payload.endDate,
     createdBy: user?._id || null,
+    flatPricePerDay: flatPrice,
   });
 
   await LedgerEntry.insertMany(hireEntries);
@@ -187,6 +206,7 @@ async function createBooking(payload, user, req) {
       startDate: booking.startDate,
       endDate: booking.endDate,
       ratePerChairPerDay,
+      flatPricePerDay: flatPrice,
     },
     req,
   });
@@ -414,6 +434,7 @@ async function extendBooking(id, payload, user, req) {
     days: payload.days,
     requestedDate,
     createdBy: user?._id || null,
+    flatPricePerDay: booking.flatPricePerDay || null,
   });
 
   booking.endDate = ext.toDate;

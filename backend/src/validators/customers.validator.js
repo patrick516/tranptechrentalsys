@@ -36,6 +36,8 @@ const createCustomerSchema = z.object({
   contacts: z.array(contactInputSchema).min(1),
   formAcceptedAt: z.string().datetime().optional().nullable().default(null),
   depositRequired: z.boolean().optional().default(false),
+  // Member pricing: bookings use a flat price per day typed on each booking.
+  flatPricing: z.boolean().optional().default(false),
   notes: z.string().trim().max(1000).optional().default(""),
 });
 
@@ -49,6 +51,7 @@ const updateCustomerSchema = z.object({
   distanceNote: z.string().trim().max(200).optional(),
   formAcceptedAt: z.string().datetime().optional().nullable(),
   depositRequired: z.boolean().optional(),
+  flatPricing: z.boolean().optional(),
   notes: z.string().trim().max(1000).optional(),
 });
 

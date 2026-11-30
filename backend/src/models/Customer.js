@@ -60,6 +60,9 @@ const customerSchema = new mongoose.Schema(
     },
     formAcceptedAt: { type: Date, default: null },
     depositRequired: { type: Boolean, default: false },
+    // Member pricing: when true, bookings for this customer are charged a flat
+    // price per day that is typed on each booking, instead of qty x rate.
+    flatPricing: { type: Boolean, default: false },
     notes: { type: String, default: "", trim: true },
     archivedAt: { type: Date, default: null },
     createdBy: {

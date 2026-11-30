@@ -17,20 +17,16 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
-// Exported so AuthContext shares the same de-duplicated refresh. Concurrent
-// callers (e.g. React StrictMode's double effect) get the same promise, so the
-// rotating refresh token is only used once.
+// Shared, de-duplicated refresh: concurrent callers get the same promise, so
+// the rotating refresh token is only used once.
 export async function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         credentials: "include",
-        signal: controller.signal,
       });
       if (!res.ok) {
         setAccessToken(null);
@@ -44,7 +40,6 @@ export async function refreshAccessToken(): Promise<string | null> {
       setAccessToken(null);
       return null;
     } finally {
-      clearTimeout(timer);
       refreshPromise = null;
     }
   })();
@@ -120,30 +115,37 @@ export async function apiRequest<T = unknown>(
   return payload as T;
 }
 
+// fetch with the access token attached. On a 401 it refreshes the token and
+// retries once, so downloads, file viewing and uploads survive an expired token.
+async function authFetch(
+  path: string,
+  init: RequestInit = {},
+  retry = true,
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (res.status === 401 && retry) {
+    const nextToken = await refreshAccessToken();
+    if (nextToken) return authFetch(path, init, false);
+    window.dispatchEvent(new Event("auth:expired"));
+  }
+  return res;
+}
+
 // Downloads a protected endpoint (CSV export) as a file. The response is
 // streamed straight from the API so the numbers are never re-computed client side.
 export async function apiDownload(
   path: string,
   fallbackName: string,
 ): Promise<void> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: "GET",
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-      credentials: "include",
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if ((err as Error).name === "AbortError") {
-      throw new Error("The export took too long. Please try again.");
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await authFetch(path, { method: "GET" });
 
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
@@ -172,24 +174,7 @@ export async function apiDownload(
 export async function apiBlob(
   path: string,
 ): Promise<{ blob: Blob; fileName: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: "GET",
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-      credentials: "include",
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if ((err as Error).name === "AbortError") {
-      throw new Error("The file took too long to open. Please try again.");
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await authFetch(path, { method: "GET" });
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     const err: ApiError = new Error(
@@ -210,14 +195,7 @@ export async function apiUpload(
   path: string,
   formData: FormData,
 ): Promise<unknown> {
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers,
-    credentials: "include",
-    body: formData,
-  });
+  const res = await authFetch(path, { method: "POST", body: formData });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err: ApiError = new Error(payload?.error?.message || "Upload failed");

@@ -39,6 +39,9 @@ const bookingSchema = new mongoose.Schema(
     qtyLost: { type: Number, default: 0 },
     qtyDamaged: { type: Number, default: 0 },
     ratePerChairPerDay: { type: Number, required: true },
+    // Agreed flat charge per day (member pricing, e.g. a church's Sunday
+    // price). When set it replaces qty x rate for this booking's hire charges.
+    flatPricePerDay: { type: Number, default: null },
     lateFeePerDay: { type: Number, default: 2000 },
     graceDays: { type: Number, default: 0 },
     depositHeld: { type: Number, default: 0 },

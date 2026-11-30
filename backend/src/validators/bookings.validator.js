@@ -10,6 +10,8 @@ const createBookingSchema = z.object({
   endDate: dateStr,
   qty: z.number().int().positive(),
   ratePerChairPerDay: z.number().int().nonnegative().optional(),
+  // Agreed flat charge per day for customers on member pricing (e.g. a church).
+  flatPricePerDay: z.number().int().positive().optional(),
   lateFeePerDay: z.number().int().nonnegative().optional(),
   graceDays: z.number().int().nonnegative().optional(),
   depositHeld: z.number().int().nonnegative().optional().default(0),

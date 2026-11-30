@@ -6,6 +6,8 @@ const {
 
 // Builds initial daily HIRE ledger entries for a booking [startDate, endDate] inclusive.
 // All initial HIRE entries carry dueDate = startDate and idempotencyKey = HIRE:<bookingId>:<date>.
+// When flatPricePerDay is set (member pricing) each day is charged that flat
+// amount instead of qty x rate.
 function buildInitialHireEntries({
   bookingId,
   customerId,
@@ -14,6 +16,7 @@ function buildInitialHireEntries({
   startDate,
   endDate,
   createdBy = null,
+  flatPricePerDay = null,
 }) {
   assertWholeKwacha(qty, "qty");
   if (qty <= 0) {
@@ -26,7 +29,9 @@ function buildInitialHireEntries({
     throw new Error("endDate cannot be before startDate");
   }
 
-  const dailyAmount = calcDailyHireCharge(ratePerChairPerDay, qty);
+  const dailyAmount = flatPricePerDay
+    ? Number(flatPricePerDay)
+    : calcDailyHireCharge(ratePerChairPerDay, qty);
 
   return dates.map((date) => ({
     bookingId,
@@ -37,7 +42,9 @@ function buildInitialHireEntries({
     qty,
     unitAmount: ratePerChairPerDay,
     amount: dailyAmount,
-    description: `Chair hire (${qty} chairs) for ${date}`,
+    description: flatPricePerDay
+      ? `Chair hire (${qty} chairs, flat price) for ${date}`
+      : `Chair hire (${qty} chairs) for ${date}`,
     source: "SYSTEM",
     idempotencyKey: `HIRE:${bookingId}:${date}`,
     reason: "",
@@ -57,6 +64,7 @@ function buildExtensionHireEntries({
   days,
   requestedDate,
   createdBy = null,
+  flatPricePerDay = null,
 }) {
   assertWholeKwacha(qty, "qty");
   assertWholeKwacha(ratePerChairPerDay, "ratePerChairPerDay");
@@ -67,7 +75,9 @@ function buildExtensionHireEntries({
   const fromDate = addBusinessDays(currentEndDate, 1);
   const toDate = addBusinessDays(currentEndDate, days);
   const dates = listBusinessDatesInclusive(fromDate, toDate);
-  const dailyAmount = calcDailyHireCharge(ratePerChairPerDay, qty);
+  const dailyAmount = flatPricePerDay
+    ? Number(flatPricePerDay)
+    : calcDailyHireCharge(ratePerChairPerDay, qty);
 
   const entries = dates.map((date) => ({
     bookingId,
@@ -78,7 +88,9 @@ function buildExtensionHireEntries({
     qty,
     unitAmount: ratePerChairPerDay,
     amount: dailyAmount,
-    description: `Extension hire (${qty} chairs) for ${date}`,
+    description: flatPricePerDay
+      ? `Extension hire (${qty} chairs, flat price) for ${date}`
+      : `Extension hire (${qty} chairs) for ${date}`,
     source: "SYSTEM",
     idempotencyKey: `HIRE:${bookingId}:${date}`,
     reason: "",
@@ -198,7 +210,10 @@ function evaluateDailyLedgerForDate({
     const hireKey = `HIRE:${booking._id || booking.id}:${businessDate}`;
     if (!keys.has(hireKey)) {
       const rate = Number(booking.ratePerChairPerDay) || 0;
-      const amount = calcDailyHireCharge(rate, qtyOut);
+      // Member-pricing bookings keep their flat daily price when overstaying.
+      const amount = booking.flatPricePerDay
+        ? Number(booking.flatPricePerDay)
+        : calcDailyHireCharge(rate, qtyOut);
       keys.add(hireKey);
       newEntries.push({
         bookingId: booking._id || booking.id,
