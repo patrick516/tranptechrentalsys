@@ -2,6 +2,7 @@
 // that changed the fleet. Adding chairs and recording movements happen in
 // modal dialogs opened from the icon buttons at the top.
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -10,9 +11,11 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
+import { matchesQuery } from "../../utils";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
+import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import FormDialog from "../../components/common/FormDialog";
 import FormField from "../../components/forms/FormField";
 import SelectField from "../../components/forms/SelectField";
@@ -308,6 +311,16 @@ export default function StockPage() {
   const [openDialog, setOpenDialog] = useState<DialogKind | null>(null);
   const [dialogKey, setDialogKey] = useState(0); // new key per open, so forms start clean
 
+  // Global search hands off /stock?q=<term> — filter the movement ledger.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchQ = (searchParams.get("q") ?? "").trim();
+
+  function clearSearchQ() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true });
+  }
+
   const loadStock = useCallback(async () => {
     try {
       const [availRes, movRes] = await Promise.all([
@@ -467,6 +480,19 @@ export default function StockPage() {
     },
   ];
 
+  const visibleMovements = searchQ
+    ? movements.filter((m) =>
+        matchesQuery(
+          searchQ,
+          m.type,
+          m.date,
+          m.note,
+          String(m.qty),
+          m.costPerChair != null ? String(m.costPerChair) : "",
+        ),
+      )
+    : movements;
+
   return (
     <div>
       <Topbar
@@ -589,16 +615,24 @@ export default function StockPage() {
           </div>
         </Panel>
 
+        {searchQ && (
+          <SearchFilterBanner query={searchQ} onClear={clearSearchQ} />
+        )}
+
         <Panel
           title="Recent stock movements"
-          action={`${movements.length} total`}
+          action={`${visibleMovements.length} total`}
         >
           <DataTable
             caption="Stock movement ledger"
             columns={movementColumns}
-            rows={movements.slice(0, 25)}
+            rows={visibleMovements.slice(0, 25)}
             rowKey={(d) => d._id}
-            emptyText="No stock movements yet."
+            emptyText={
+              searchQ
+                ? "No stock movements match this search."
+                : "No stock movements yet."
+            }
           />
         </Panel>
       </div>

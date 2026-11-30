@@ -112,6 +112,7 @@ Base: `/api/v1`
 | `settings` | `GET /`, `PUT /` |
 | `audit` | `GET /` (ADMIN) |
 | `webhooks` | `GET /whatsapp` (verify), `POST /whatsapp` (status/callback), `POST /textbee` (signed delivery status + inbound SMS) |
+| `search` | `GET /?q=` — one query fanned out across customers, bookings, payments, ledger, stock and promises; min 2 chars, grouped hits with routes (ADMIN/STAFF/VIEWER) |
 | `health` | `GET /health` |
 
 ## 5. Services
@@ -129,6 +130,7 @@ src/services/
 ├── dashboard.service.js   KPI summary for the dashboard
 ├── reports.service.js     report payloads (used by the older endpoints)
 ├── reportStats.js         trends, ageing, collections, utilisation, CSV builders
+├── search.service.js      global search: query builders + formatted groups per collection
 ├── exports/               statement content, PDF, DOCX, filing into the tree
 ├── files/                 folders.js, storage.js, cloudinary.js, documents.js
 ├── messaging/             queue.js, router.js, optin.js
@@ -236,7 +238,7 @@ Folder layout (`files/folders.js`, spec 9.3):
 | Endpoint | Returns |
 | --- | --- |
 | `GET /reports/trends?from&to&metrics=` | daily series: bookings, revenue, chairs, utilisation |
-| `GET /reports/summary?from&to` | totals for the range |
+| `GET /reports/summary?from&to` | totals for the range, plus an `agreed` block: charges, payments and outstanding for member-pricing (flat-price) customers and up to 10 recent agreed bookings — the "agreed deals" money read on the Dashboard |
 | `GET /reports/ageing?asOf&buckets=` | debtor buckets (0-7, 8-14, 15-30, 31+) |
 | `GET /reports/collections?from&to` | expected vs collected per day |
 | `GET /reports/utilisation?from&to` | chairs out ÷ chairs owned |

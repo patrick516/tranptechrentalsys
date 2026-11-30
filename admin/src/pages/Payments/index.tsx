@@ -1,12 +1,16 @@
 // Payments & ledger: record customer money and post manual adjustments or waivers.
 // Picking a customer shows what they owe and pre-fills the payment amount with it.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Receipt } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { AlertCircle, Banknote, CheckCircle2, Receipt, Scale } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
+import { matchesQuery } from "../../utils";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
+import StatsCard from "../../components/common/StatsCard";
 import DataTable, { type Column } from "../../components/common/DataTable";
+import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import SelectField from "../../components/forms/SelectField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +61,16 @@ export default function PaymentsPage() {
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+
+  // Global search hands off /payments?q=<term> — filter both tables to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchQ = (searchParams.get("q") ?? "").trim();
+
+  function clearSearchQ() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true });
+  }
 
   const [payCustomerId, setPayCustomerId] = useState("");
   const [payAmount, setPayAmount] = useState("");
@@ -202,6 +216,34 @@ export default function PaymentsPage() {
     return `${c.code} · ${c.name}`;
   }
 
+  const visiblePayments = searchQ
+    ? payments.filter((p) =>
+        matchesQuery(
+          searchQ,
+          p.reference,
+          p.method,
+          p.status,
+          p.paidDate,
+          String(p.amount),
+          custLabel(p.customerId),
+        ),
+      )
+    : payments;
+
+  const visibleLedger = searchQ
+    ? ledger.filter((e) =>
+        matchesQuery(
+          searchQ,
+          e.description,
+          e.reason,
+          e.type,
+          e.date,
+          String(e.amount),
+          custLabel(e.customerId),
+        ),
+      )
+    : ledger;
+
   const customerOptions = customers.map((c) => ({
     value: c._id,
     label: `${c.code} — ${c.name}`,
@@ -292,6 +334,16 @@ export default function PaymentsPage() {
   const todayTotal = payments
     .filter((p) => p.paidDate === today && p.status === "CONFIRMED")
     .reduce((s, p) => s + p.amount, 0);
+
+  const confirmedPayments = payments.filter((p) => p.status === "CONFIRMED");
+  const receivedMonth = confirmedPayments
+    .filter((p) => p.paidDate.startsWith(today.slice(0, 7)))
+    .reduce((s, p) => s + p.amount, 0);
+  const totalCharged = ledger
+    .filter((e) => !e.voidedAt)
+    .reduce((s, e) => s + e.amount, 0);
+  const totalPaid = confirmedPayments.reduce((s, p) => s + p.amount, 0);
+  const totalOwing = totalCharged - totalPaid;
 
   const payAmountNumber = Number(payAmount);
   const payValid = Number.isInteger(payAmountNumber) && payAmountNumber > 0;
@@ -506,30 +558,68 @@ export default function PaymentsPage() {
         {loading ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">Loading history…</p>
         ) : (
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <Panel title="Recent payments" action={`${payments.length} total`}>
+          <>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <StatsCard
+            tone="green"
+            icon={Receipt}
+            label="Received today"
+            value={formatMK(todayTotal)}
+            subtext={`Confirmed payments · ${today}`}
+          />
+          <StatsCard
+            tone="blue"
+            icon={Banknote}
+            label="Received this month"
+            value={formatMK(receivedMonth)}
+            subtext={`${confirmedPayments.filter((p) => p.paidDate.startsWith(today.slice(0, 7))).length} payment${confirmedPayments.filter((p) => p.paidDate.startsWith(today.slice(0, 7))).length === 1 ? "" : "s"} in ${today.slice(0, 7)}`}
+          />
+          <StatsCard
+            tone={totalOwing > 0 ? "red" : "green"}
+            icon={Scale}
+            label="Total owing (all customers)"
+            value={formatMK(Math.abs(totalOwing))}
+            subtext={totalOwing > 0 ? "Charges not yet covered by payments" : "Nothing outstanding"}
+          />
+        </div>
+
+        {searchQ && (
+          <SearchFilterBanner query={searchQ} onClear={clearSearchQ} />
+        )}
+
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+            <Panel title="Recent payments" action={`${visiblePayments.length} total`}>
               <DataTable
                 caption="Payments recorded"
                 columns={paymentColumns}
-                rows={payments.slice(0, 20)}
+                rows={visiblePayments.slice(0, 20)}
                 rowKey={(d) => d._id}
-                emptyText="No payments recorded yet."
+                emptyText={
+                  searchQ
+                    ? "No payments match this search."
+                    : "No payments recorded yet."
+                }
               />
             </Panel>
 
             <Panel
               title="Recent ledger entries"
-              action={`${ledger.length} total`}
+              action={`${visibleLedger.length} total`}
             >
               <DataTable
                 caption="Manual ledger movements"
                 columns={ledgerColumns}
-                rows={ledger.slice(0, 20)}
+                rows={visibleLedger.slice(0, 20)}
                 rowKey={(d) => d._id}
-                emptyText="No manual ledger entries yet."
+                emptyText={
+                  searchQ
+                    ? "No ledger entries match this search."
+                    : "No manual ledger entries yet."
+                }
               />
             </Panel>
           </div>
+          </>
         )}
       </div>
     </div>

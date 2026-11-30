@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, LogOut, Search, UserRound } from "lucide-react";
+import { ChevronDown, LogOut, UserRound } from "lucide-react";
 import { useAuth } from "../../../context/AuthContext";
 import ThemeToggle from "../ThemeToggle";
+import GlobalSearch from "./GlobalSearch";
 
 interface GlobalTopbarProps {
   onMenuClick: () => void;
@@ -65,20 +66,8 @@ export default function GlobalTopbar({ onMenuClick }: GlobalTopbarProps) {
             <span className="text-xl">☰</span>
           </button>
 
-          {/* Search UI - backend integration comes next */}
-          <div className="relative hidden w-full max-w-md md:block">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500"
-              aria-hidden
-            />
-            <input
-              type="search"
-              disabled
-              placeholder="Global search coming soon..."
-              aria-label="Global search"
-              className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm text-slate-700 outline-none placeholder:text-slate-400 disabled:cursor-not-allowed dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:placeholder:text-slate-500"
-            />
-          </div>
+          {/* Global search across customers, bookings, payments and more */}
+          <GlobalSearch />
         </div>
 
         {/* Right: theme picker, then administrator profile */}

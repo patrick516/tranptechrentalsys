@@ -54,7 +54,9 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
         }
         void fileName;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not open this file");
+        setError(
+          err instanceof Error ? err.message : "Could not open this file",
+        );
       } finally {
         setLoading(false);
       }
@@ -78,13 +80,13 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
       <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="pr-8">{title}</DialogTitle>
-          <DialogDescription>
-            Shown here instead of saving it to your computer.
-          </DialogDescription>
+          <DialogDescription></DialogDescription>
         </DialogHeader>
 
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500 dark:text-slate-400">{mimeType || "…"}</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {mimeType || "…"}
+          </span>
           {url && (
             <Button variant="outline" size="sm" onClick={openInNewTab}>
               <ExternalLink aria-hidden />
@@ -102,14 +104,21 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
           )}
 
           {error && (
-            <p role="alert" className="flex items-start gap-2 p-6 text-sm text-red-600 dark:text-red-400">
+            <p
+              role="alert"
+              className="flex items-start gap-2 p-6 text-sm text-red-600 dark:text-red-400"
+            >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               {error}
             </p>
           )}
 
           {!loading && !error && url && isImage && (
-            <img src={url} alt={title} className="mx-auto max-h-[65vh] bg-white dark:bg-slate-800" />
+            <img
+              src={url}
+              alt={title}
+              className="mx-auto max-h-[65vh] bg-white dark:bg-slate-800"
+            />
           )}
 
           {!loading && !error && url && isPdf && (
@@ -122,7 +131,8 @@ export default function FileViewer({ docId, title, onClose }: FileViewerProps) {
 
           {!loading && !error && url && !isImage && !isPdf && (
             <p className="p-6 text-sm text-slate-600 dark:text-slate-300">
-              This file type opens in the browser. Use “Open in a new tab” above.
+              This file type opens in the browser. Use “Open in a new tab”
+              above.
             </p>
           )}
 

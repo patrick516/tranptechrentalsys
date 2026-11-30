@@ -1,5 +1,6 @@
 // Customers: search, add, change status, and open a customer's full page.
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Plus, Search } from "lucide-react";
 import { customersApi } from "../../api/customers";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,19 @@ export default function CustomersPage() {
     const timer = setTimeout(() => setSearch(query.trim()), 300);
     return () => clearTimeout(timer);
   }, [query]);
+
+  // Global search hands off /customers?open=<id> — open that customer's
+  // drawer on arrival, then drop the parameter so closing it does not reopen.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const openId = searchParams.get("open");
+    if (!openId) return;
+    setDetailKey((k) => k + 1);
+    setDetailId(openId);
+    const next = new URLSearchParams(searchParams);
+    next.delete("open");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const loadCustomers = useCallback(async () => {
     setError("");

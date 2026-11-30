@@ -460,6 +460,90 @@ function getSummary({ from, to } = {}, facts) {
 
   const outstandingBalance = chargesAllTime - paymentsAllTime;
 
+  // Agreed ("member pricing") money: customers with the flat-price flag.
+  // Tracked separately so negotiated deals (e.g. a church's Sunday price)
+  // can be read at a glance without extra data entry.
+  const agreedIds = new Set(
+    facts.customers.filter((c) => c.flatPricing).map((c) => String(c._id)),
+  );
+
+  let agreedCharges = 0;
+  let agreedPayments = 0;
+  for (const e of facts.entries) {
+    if (
+      agreedIds.has(String(e.customerId)) &&
+      e.date >= start &&
+      e.date <= end
+    ) {
+      agreedCharges += Number(e.amount) || 0;
+    }
+  }
+  for (const p of facts.payments) {
+    if (
+      agreedIds.has(String(p.customerId)) &&
+      p.paidDate >= start &&
+      p.paidDate <= end
+    ) {
+      agreedPayments += Number(p.amount) || 0;
+    }
+  }
+
+  // All-time balance per agreed customer (charges − payments).
+  const agreedBalanceByCustomer = new Map(
+    [...agreedIds].map((id) => [id, 0]),
+  );
+  for (const e of facts.entries) {
+    const k = String(e.customerId);
+    if (agreedIds.has(k)) {
+      agreedBalanceByCustomer.set(
+        k,
+        agreedBalanceByCustomer.get(k) + (Number(e.amount) || 0),
+      );
+    }
+  }
+  for (const p of facts.payments) {
+    const k = String(p.customerId);
+    if (agreedIds.has(k)) {
+      agreedBalanceByCustomer.set(
+        k,
+        agreedBalanceByCustomer.get(k) - (Number(p.amount) || 0),
+      );
+    }
+  }
+  const agreedOutstanding = [...agreedBalanceByCustomer.values()].reduce(
+    (s, v) => s + v,
+    0,
+  );
+
+  // Recent agreed bookings overlapping the range (for the dashboard list).
+  const recentBookings = facts.bookings
+    .filter(
+      (b) =>
+        b.flatPricePerDay != null &&
+        b.status !== "CANCELLED" &&
+        b.startDate <= end &&
+        b.endDate >= start,
+    )
+    .sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)))
+    .slice(0, 10)
+    .map((b) => {
+      const customer = facts.customersById.get(String(b.customerId));
+      const charged = (
+        facts.entriesByBooking.get(String(b._id)) || []
+      ).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      return {
+        code: b.code,
+        customerName: customer ? customer.name : "",
+        startDate: b.startDate,
+        endDate: b.endDate,
+        status: b.status,
+        qty: Number(b.qty) || 0,
+        flatPricePerDay: Number(b.flatPricePerDay) || 0,
+        charged,
+        customerBalance: agreedBalanceByCustomer.get(String(b.customerId)) || 0,
+      };
+    });
+
   return {
     from: start,
     to: end,
@@ -475,6 +559,13 @@ function getSummary({ from, to } = {}, facts) {
       bookingsCreated > 0 ? Math.round(createdValue / bookingsCreated) : 0,
     overdueBookings,
     outstandingBalance,
+    agreed: {
+      charges: agreedCharges,
+      payments: agreedPayments,
+      outstanding: agreedOutstanding,
+      customerCount: agreedIds.size,
+      recentBookings,
+    },
   };
 }
 
@@ -597,6 +688,9 @@ function buildCsv(report, params, facts) {
           ["Average booking value", s.avgBookingValue],
           ["Overdue bookings", s.overdueBookings],
           ["Outstanding balance (all time)", s.outstandingBalance],
+          ["Agreed-deal charges", s.agreed.charges],
+          ["Agreed-deal payments", s.agreed.payments],
+          ["Agreed-deal outstanding", s.agreed.outstanding],
         ],
       );
     }

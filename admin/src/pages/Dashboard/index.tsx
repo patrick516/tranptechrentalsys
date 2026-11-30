@@ -61,7 +61,78 @@ interface SummaryResponse {
   bookingsCompleted: number;
   newCustomers: number;
   outstandingBalance: number;
+  agreed?: {
+    charges: number;
+    payments: number;
+    outstanding: number;
+    customerCount: number;
+    recentBookings: {
+      code: string;
+      customerName: string;
+      startDate: string;
+      endDate: string;
+      status: string;
+      qty: number;
+      flatPricePerDay: number;
+      charged: number;
+      customerBalance: number;
+    }[];
+  };
 }
+
+type AgreedBookingRow = NonNullable<SummaryResponse["agreed"]>["recentBookings"][number];
+
+const agreedColumns: Column<AgreedBookingRow>[] = [
+  {
+    key: "code",
+    header: "Booking",
+    render: (d) => <span className="font-medium tabular-nums">{d.code}</span>,
+  },
+  {
+    key: "customer",
+    header: "Customer",
+    render: (d) => <span className="font-medium">{d.customerName}</span>,
+  },
+  {
+    key: "dates",
+    header: "Dates",
+    render: (d) => (
+      <span className="whitespace-nowrap tabular-nums text-slate-600 dark:text-slate-300">
+        {d.startDate === d.endDate ? d.startDate : `${d.startDate} → ${d.endDate}`}
+      </span>
+    ),
+  },
+  {
+    key: "qty",
+    header: "Chairs",
+    render: (d) => <span className="tabular-nums">{d.qty}</span>,
+  },
+  {
+    key: "flat",
+    header: "Agreed / day",
+    render: (d) => (
+      <span className="tabular-nums">{formatMK(d.flatPricePerDay)}</span>
+    ),
+  },
+  {
+    key: "charged",
+    header: "Charged",
+    render: (d) => (
+      <span className="tabular-nums font-medium">{formatMK(d.charged)}</span>
+    ),
+  },
+  {
+    key: "balance",
+    header: "Customer balance",
+    render: (d) => (
+      <span
+        className={`tabular-nums ${d.customerBalance > 0 ? "font-medium text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}`}
+      >
+        {formatMK(d.customerBalance)}
+      </span>
+    ),
+  },
+];
 
 const debtorColumns: Column<DebtorRow>[] = [
   {
@@ -302,6 +373,51 @@ export default function DashboardPage() {
             subtext={`${summary?.bookingsCreated ?? 0} created in the same period`}
           />
         </div>
+
+        {summary?.agreed && (
+          <Panel
+            title="Agreed deals (member pricing)"
+            action={`${summary.agreed.recentBookings.length} deal${summary.agreed.recentBookings.length === 1 ? "" : "s"} in period`}
+          >
+            <div className="space-y-4 p-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <StatsCard
+                  tone="blue"
+                  icon={Receipt}
+                  label="Agreed charges in period"
+                  value={formatMK(summary.agreed.charges)}
+                  subtext="Negotiated prices, e.g. a church's Sunday rate"
+                />
+                <StatsCard
+                  tone="green"
+                  icon={Banknote}
+                  label="Agreed money received"
+                  value={formatMK(summary.agreed.payments)}
+                  subtext="Payments from member-pricing customers"
+                />
+                <StatsCard
+                  tone={summary.agreed.outstanding > 0 ? "red" : "green"}
+                  icon={Scale}
+                  label="Agreed outstanding"
+                  value={formatMK(summary.agreed.outstanding)}
+                  subtext={`${summary.agreed.customerCount} member customer${summary.agreed.customerCount === 1 ? "" : "s"}`}
+                />
+              </div>
+              {summary.agreed.recentBookings.length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  No member-pricing bookings in this period.
+                </p>
+              ) : (
+                <DataTable
+                  caption="Recent agreed bookings"
+                  columns={agreedColumns}
+                  rows={summary.agreed.recentBookings}
+                  rowKey={(d) => d.code}
+                />
+              )}
+            </div>
+          </Panel>
+        )}
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <Panel

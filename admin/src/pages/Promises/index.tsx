@@ -1,11 +1,14 @@
 // Promises: what a customer committed to, and whether they kept it.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
+import { matchesQuery } from "../../utils";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
+import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import SelectField from "../../components/forms/SelectField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,6 +62,16 @@ export default function PromisesPage() {
   const [promisedDate, setPromisedDate] = useState(today);
   const [promisedAmount, setPromisedAmount] = useState("20000");
   const [notes, setNotes] = useState("");
+
+  // Global search hands off /promises?q=<term> — filter the list to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchQ = (searchParams.get("q") ?? "").trim();
+
+  function clearSearchQ() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true });
+  }
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -158,6 +171,20 @@ export default function PromisesPage() {
   const pending = promises.filter((p) => p.status === "PENDING").length;
   const broken = promises.filter((p) => p.status === "BROKEN").length;
 
+  const visiblePromises = searchQ
+    ? promises.filter((p) =>
+        matchesQuery(
+          searchQ,
+          p.status,
+          p.kind,
+          p.promisedDate,
+          p.notes,
+          p.promisedAmount != null ? String(p.promisedAmount) : "",
+          customerLabel(p.customerId),
+        ),
+      )
+    : promises;
+
   return (
     <div>
       <Topbar
@@ -254,6 +281,10 @@ export default function PromisesPage() {
           </form>
         </Panel>
 
+        {searchQ && (
+          <SearchFilterBanner query={searchQ} onClear={clearSearchQ} />
+        )}
+
         <Panel
           title={overdueOnly ? "Overdue promises" : "All promises"}
           action={`${pending} pending · ${broken} broken`}
@@ -261,9 +292,13 @@ export default function PromisesPage() {
           <DataTable
             caption="Customer promises"
             columns={columns}
-            rows={promises}
+            rows={visiblePromises}
             rowKey={(d) => d._id}
-            emptyText="No promises recorded yet."
+            emptyText={
+              searchQ
+                ? "No promises match this search."
+                : "No promises recorded yet."
+            }
           />
         </Panel>
       </div>

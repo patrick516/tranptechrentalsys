@@ -55,6 +55,26 @@ shared and the browser back button always works:
   one file to rename, reorder or regroup items.
 - Pages that want to jump somewhere else (Dashboard, Today) call `useNavigate()`.
 
+### Global search and hand-off parameters
+
+The top bar holds a global search (`components/layout/GlobalTopbar/GlobalSearch.tsx`):
+type at least 2 characters (or press `/` / `Ctrl/Cmd+K` from anywhere) and a
+debounced `GET /search?q=` returns grouped hits — customers, bookings, payments,
+ledger, stock, promises. Arrow keys + Enter jump straight to the record:
+
+| Result | Lands on |
+| --- | --- |
+| Customer | `/customers?open=<id>` — the page opens that customer's drawer |
+| Booking | `/bookings?q=<code>` — list filtered to that booking (any status) |
+| Payment | `/payments?q=<reference or customer>` — both money tables filtered |
+| Ledger entry | `/payments?q=<description>` — ledger table filtered |
+| Stock movement | `/stock?q=<note or type>` — movement ledger filtered |
+| Promise | `/promises?q=<notes or customer>` — promise list filtered |
+
+Each landing page shows a blue **"Showing matches for …"** banner with an ✕ to
+clear (`components/common/SearchFilterBanner.tsx`; the shared matcher is
+`matchesQuery` in `src/utils/search.ts`).
+
 ## 3. API client
 
 `src/api/client.ts`:
@@ -114,12 +134,12 @@ business maths, it only renders.
 
 | Page | What it does |
 | --- | --- |
-| **Dashboard** | `PeriodFilter` + `GET /reports/trends` + `GET /reports/summary`: KPI row (`KpiGrid`), revenue trend, collections vs bookings, chairs utilisation, payments and recent bookings. Buttons jump to `/bookings` and trigger the daily job. |
+| **Dashboard** | `PeriodFilter` + `GET /reports/trends` + `GET /reports/summary`: KPI row (`KpiGrid`), revenue trend, collections vs bookings, chairs utilisation, payments and recent bookings. An **Agreed deals (member pricing)** panel shows negotiated-price money separately (charged / received / outstanding cards + recent agreed bookings). Buttons jump to `/bookings` and trigger the daily job. |
 | **Today** | One screen for the day's work: pickups due, returns due (with days late), promises due, money received today, failed messages — all read from `/bookings`, `/promises`, `/messages?status=FAILED`, `/payments`. |
 | **Bookings** | List + filters, status badges, row actions (pickup, extend, return, cancel) via dialogs; new booking dialog snapshots rate and dates. |
 | **Customers** | Searchable list, detail drawer (contacts, bookings, ledger, interactions), new-customer dialog, change-status dialog, archive (ADMIN). |
 | **Stock** | Date range → availability KPIs + a bars chart of free chairs per day + the daily availability table; "add chairs" and "record a movement" forms post to `/stock/movements`. |
-| **Payments & ledger** | Record a payment (customer, amount, method, reference) or post an adjustment/waiver; recent payments and ledger side by side; running total for today. |
+| **Payments & ledger** | Headline cards (received today, received this month, total owing across all customers) then record a payment (customer, amount, method, reference) or post an adjustment/waiver; recent payments and ledger side by side; running total for today. |
 | **Promises** | Create a payment/return promise, filter to overdue, mark `KEPT` or `BROKEN`. |
 | **Messages** | Compose a WhatsApp/SMS reminder (customer + channel + body, opt-in enforced by the API) and audit the log: direction (In/Out), status chips including `SENDING` and `RECEIVED`, and the failure reason under a failed row. |
 | **Reports** | Tabs: Overview (trends, ageing buckets, collections), Ageing, Collections, Utilisation — each with `StatsCard` totals and tables; CSV export through `SelectField` + `apiDownload`, plus a **Download PDF** button (`apiDownload` → `/reports/export/pdf`) that saves the detailed period report (money, bookings + chairs, every customer, ageing, payments, utilisation, highlights). |

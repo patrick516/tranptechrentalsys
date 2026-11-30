@@ -1,9 +1,11 @@
 // Bookings: list, filter, and manage rentals. Creating, extending, returning
 // and cancelling all happen in modal dialogs (components/bookings).
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Plus } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
+import { matchesQuery } from "../../utils";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -15,6 +17,7 @@ import {
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
+import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import BookingStatusBadge from "../../components/bookings/BookingStatusBadge";
 import BookingRowActions from "../../components/bookings/BookingRowActions";
 import NewBookingDialog, {
@@ -57,6 +60,10 @@ function customerCell(customer: CustomerRef | string) {
   );
 }
 
+function customerNameOf(customer: CustomerRef | string): string {
+  return typeof customer === "string" ? "" : customer.name;
+}
+
 export default function BookingsPage() {
   const today = todayBlantyre();
   const [bookings, setBookings] = useState<BookingItem[]>([]);
@@ -65,6 +72,16 @@ export default function BookingsPage() {
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+
+  // Global search hands off /bookings?q=<term> — filter the list to it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchQ = (searchParams.get("q") ?? "").trim();
+
+  function clearSearchQ() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    setSearchParams(next, { replace: true });
+  }
 
   // Which dialog is open, and for which booking (kept after closing so the
   // dialog does not go blank while it fades out).
@@ -77,9 +94,12 @@ export default function BookingsPage() {
   const loadBookings = useCallback(async () => {
     setError("");
     try {
+      // A global-search term must find bookings in any status, so the status
+      // select is bypassed while ?q= is active.
+      const effectiveStatus = searchQ ? "ALL" : statusFilter;
       const query =
-        statusFilter !== "ALL"
-          ? `?status=${encodeURIComponent(statusFilter)}`
+        effectiveStatus !== "ALL"
+          ? `?status=${encodeURIComponent(effectiveStatus)}`
           : "";
       const res = await apiRequest<{ data: BookingItem[] }>(
         `/bookings${query}`,
@@ -90,7 +110,7 @@ export default function BookingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, searchQ]);
 
   useEffect(() => {
     loadBookings();
@@ -237,6 +257,21 @@ export default function BookingsPage() {
     },
   ];
 
+  const visibleBookings = searchQ
+    ? bookings.filter((b) =>
+        matchesQuery(
+          searchQ,
+          b.code,
+          b.status,
+          b.startDate,
+          b.endDate,
+          b.venue,
+          customerNameOf(b.customerId),
+          String(b.qty),
+        ),
+      )
+    : bookings;
+
   return (
     <div>
       <Topbar
@@ -283,6 +318,7 @@ export default function BookingsPage() {
             {error}
           </p>
         )}
+        {searchQ && <SearchFilterBanner query={searchQ} onClear={clearSearchQ} />}
 
         <Panel>
           {loading && bookings.length === 0 ? (
@@ -296,9 +332,11 @@ export default function BookingsPage() {
             <DataTable
               caption="Bookings"
               columns={columns}
-              rows={bookings}
+              rows={visibleBookings}
               rowKey={(b) => b._id}
-              emptyText="No bookings found."
+              emptyText={
+                searchQ ? "No bookings match this search." : "No bookings found."
+              }
             />
           )}
         </Panel>
