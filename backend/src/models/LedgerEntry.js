@@ -35,7 +35,9 @@ const ledgerEntrySchema = new mongoose.Schema(
       enum: ["SYSTEM", "MANUAL", "RETURN"],
       default: "MANUAL",
     },
-    idempotencyKey: { type: String, default: null }, // Unique sparse index prevents duplicate daily runs (G-11)
+    // Only system entries carry a key (e.g. HIRE:<booking>:<date>). Manual
+    // entries leave it unset, so they never collide with each other.
+    idempotencyKey: { type: String },
     reason: { type: String, default: "", trim: true },
     voidedAt: { type: Date, default: null },
     voidReason: { type: String, default: "", trim: true },
@@ -56,6 +58,14 @@ const ledgerEntrySchema = new mongoose.Schema(
 // Indexes per Section 6.16
 ledgerEntrySchema.index({ customerId: 1, date: 1 });
 ledgerEntrySchema.index({ bookingId: 1, date: 1 });
-ledgerEntrySchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
+// Unique only for real string keys. A plain sparse index still treats null as a
+// value, which made the second manual entry fail with a 500 (duplicate key).
+ledgerEntrySchema.index(
+  { idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: "string" } },
+  },
+);
 
 module.exports = mongoose.model("LedgerEntry", ledgerEntrySchema);
