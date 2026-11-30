@@ -46,6 +46,9 @@ export default function CustomerDetailDrawer({
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  // New key each time the log dialog opens, so its form starts empty. It never
+  // changes while the dialog is closing, which can freeze the page.
+  const [logKey, setLogKey] = useState(0);
   const [pricingSaving, setPricingSaving] = useState(false);
   const [pricingError, setPricingError] = useState("");
   const latest = useRef(0); // ignores answers that arrive after a newer request
@@ -79,11 +82,16 @@ export default function CustomerDetailDrawer({
     load(customerId);
   }, [customerId, load]);
 
+  function openLog() {
+    setLogKey((k) => k + 1);
+    setLogOpen(true);
+  }
+
   async function logInteraction(payload: LogInteractionPayload) {
     if (!customerId) return;
     await interactionsApi.create({ customerId, ...payload });
     setFeedback("Interaction saved.");
-    await load(customerId);
+    void load(customerId);
   }
 
   // Switches member pricing (flat price per day) on or off for this customer.
@@ -238,15 +246,12 @@ export default function CustomerDetailDrawer({
             <BookingsSection bookings={detail.bookings ?? []} />
             <PaymentsSection payments={detail.payments ?? []} />
             <LedgerSection entries={detail.ledgerEntries ?? []} />
-            <InteractionsSection
-              items={interactions}
-              onLog={() => setLogOpen(true)}
-            />
+            <InteractionsSection items={interactions} onLog={openLog} />
           </div>
         )}
 
         <LogInteractionDialog
-          key={logOpen ? "open" : "closed"}
+          key={`log-${logKey}`}
           open={logOpen}
           onOpenChange={setLogOpen}
           customerName={customer?.name ?? "this customer"}
