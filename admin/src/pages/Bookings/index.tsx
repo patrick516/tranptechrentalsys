@@ -44,11 +44,15 @@ const STATUS_FILTERS = [
 
 function customerCell(customer: CustomerRef | string) {
   if (typeof customer === "string")
-    return <span className="text-slate-600 dark:text-slate-300">{customer}</span>;
+    return (
+      <span className="text-slate-600 dark:text-slate-300">{customer}</span>
+    );
   return (
     <div>
       <p className="font-medium">{customer.name}</p>
-      <p className="text-xs text-slate-500 dark:text-slate-400">{customer.code}</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {customer.code}
+      </p>
     </div>
   );
 }
@@ -66,6 +70,9 @@ export default function BookingsPage() {
   // dialog does not go blank while it fades out).
   const [openDialog, setOpenDialog] = useState<DialogKind | null>(null);
   const [selected, setSelected] = useState<BookingItem | null>(null);
+  // New key per open, so forms start empty. It never changes while a dialog is
+  // closing, because destroying a dialog mid-close can leave the page frozen.
+  const [dialogKey, setDialogKey] = useState(0);
 
   const loadBookings = useCallback(async () => {
     setError("");
@@ -99,6 +106,7 @@ export default function BookingsPage() {
   function openFor(kind: DialogKind, booking: BookingItem | null = null) {
     setFeedback("");
     setSelected(booking);
+    setDialogKey((k) => k + 1);
     setOpenDialog(kind);
   }
 
@@ -297,7 +305,7 @@ export default function BookingsPage() {
       </div>
 
       <NewBookingDialog
-        key={openDialog ?? "closed"}
+        key={`new-${dialogKey}`}
         open={openDialog === "new"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         customers={customers}
@@ -305,7 +313,7 @@ export default function BookingsPage() {
         onCreate={createBooking}
       />
       <ExtendDialog
-        key={openDialog ?? "closed"}
+        key={`extend-${dialogKey}`}
         open={openDialog === "extend"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         booking={selected}
@@ -313,7 +321,7 @@ export default function BookingsPage() {
         onExtend={extendBooking}
       />
       <ReturnDialog
-        key={openDialog ?? "closed"}
+        key={`return-${dialogKey}`}
         open={openDialog === "return"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         booking={selected}
@@ -321,7 +329,7 @@ export default function BookingsPage() {
         onReturn={returnBooking}
       />
       <CancelDialog
-        key={openDialog ?? "closed"}
+        key={`cancel-${dialogKey}`}
         open={openDialog === "cancel"}
         onOpenChange={(o) => !o && setOpenDialog(null)}
         booking={selected}
