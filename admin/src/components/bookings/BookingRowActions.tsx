@@ -9,7 +9,7 @@ interface BookingRowActionsProps {
   onExtend: (booking: BookingItem) => void;
   onCancel: (booking: BookingItem) => void;
 }
-
+//hets
 export default function BookingRowActions({
   booking,
   onPickup,
