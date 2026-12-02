@@ -1,12 +1,15 @@
 // Payment invoice as a real PDF (pdfkit): company logo, customer block,
-// payment details, amount paid, balance after payment and the owner's
-// signature image. Used by the payments route the moment money is recorded.
+// booking period, payment details, amount paid, balance after payment and the
+// owner's signature image. Used by the payments route the moment money is
+// recorded. Always a single A4 page — every element is placed at an explicit
+// y inside the margins (nothing is ever written below maxY, which is what
+// used to spill footers onto extra pages).
 //
 //   const buffer = await generateInvoicePdfBuffer({ invoiceNumber, ... })
 const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
-const { toBusinessDate } = require("../../utils/dates");
+const { toBusinessDate, diffBusinessDays } = require("../../utils/dates");
 
 const NAVY = "#0F172A";
 const BLUE = "#005098";
@@ -107,7 +110,7 @@ function labelValue(doc, x, y, label, value, width) {
  * @param {string} p.invoiceNumber  INV-0001
  * @param {object} p.payment        lean payment doc (amount, method, reference, paidDate, payerName, payerPhone)
  * @param {object} p.customer       lean customer doc (code, name, area, contacts)
- * @param {object|null} p.booking   lean booking doc (code) when the payment is tied to one
+ * @param {object|null} p.booking   lean booking doc (code, startDate, endDate, qty, rate…)
  * @param {number} p.balance        customer balance AFTER this payment (charged - paid)
  * @param {string} [p.businessName]
  * @returns {Promise<Buffer>}
@@ -132,6 +135,9 @@ async function generateInvoicePdfBuffer({
         Subject: `Payment invoice for ${customer?.name || "customer"}`,
         Creator: businessName,
       },
+      // Never auto-paginate: the layout is fixed and fits one A4 page.
+      autoFirstPage: true,
+      bufferPages: false,
     });
 
     const chunks = [];
@@ -143,64 +149,75 @@ async function generateInvoicePdfBuffer({
     const right = doc.page.width - doc.page.margins.right;
     const width = right - left;
     const half = Math.floor(width / 2) - 8;
+    const col2 = left + width / 2 + 8;
 
     const primaryContact =
       (customer?.contacts || []).find((c) => c.isPrimary) ||
       (customer?.contacts || [])[0] ||
       null;
 
-    // ---- Header: logo + company, invoice title on the right --------------
-    let y = 48;
-    const logoHeight = 40;
+    const balanceBefore = Number(balance || 0) + Number(payment.amount || 0);
+
+    // ---- Header: logo + company on the left, INVOICE block on the right ---
+    // The logo is wide (505×94), so it is kept short (26pt high) and the
+    // name gets a fixed single-line box that cannot collide with INVOICE.
+    const y0 = 48;
+    const logoHeight = 26;
+    const invBlockWidth = 150;
     let nameX = left;
     if (logo) {
       const logoWidth = logoHeight * LOGO_ASPECT;
       try {
-        doc.image(logo, left, y, { height: logoHeight });
+        doc.image(logo, left, y0 + 2, { height: logoHeight });
         nameX = left + logoWidth + 12;
       } catch {
         nameX = left;
       }
     }
+    const nameWidth = Math.max(120, right - invBlockWidth - nameX);
     doc
       .font(FONT_BOLD)
-      .fontSize(15)
+      .fontSize(14)
       .fillColor(NAVY)
-      .text(businessName, nameX, y + 4, { width: right - nameX - 140, lineBreak: false });
+      .text(businessName, nameX, y0, { width: nameWidth, lineBreak: false });
     doc
       .font(FONT)
       .fontSize(9)
       .fillColor(SLATE)
-      .text("Chair rentals · Blantyre, Malawi", nameX, y + 24, {
-        width: right - nameX - 140,
+      .text("Machinjiri, Blantyre · Malawi", nameX, y0 + 20, {
+        width: nameWidth,
         lineBreak: false,
       });
 
+    const invX = right - invBlockWidth;
     doc
       .font(FONT_BOLD)
-      .fontSize(26)
+      .fontSize(24)
       .fillColor(BLUE)
-      .text("INVOICE", left, y - 2, { width, align: "right", lineBreak: false });
+      .text("INVOICE", invX, y0 - 4, { width: invBlockWidth, align: "right", lineBreak: false });
     doc
       .font(FONT_BOLD)
       .fontSize(11)
       .fillColor(NAVY)
-      .text(invoiceNumber, left, y + 30, { width, align: "right", lineBreak: false });
+      .text(invoiceNumber, invX, y0 + 26, {
+        width: invBlockWidth,
+        align: "right",
+        lineBreak: false,
+      });
     doc
       .font(FONT)
       .fontSize(9)
       .fillColor(MUTED)
-      .text(`Date: ${payment.paidDate}`, left, y + 44, {
-        width,
+      .text(`Date: ${payment.paidDate}`, invX, y0 + 40, {
+        width: invBlockWidth,
         align: "right",
         lineBreak: false,
       });
 
-    y = 112;
-    rule(doc, y);
-
     // ---- Bill to ---------------------------------------------------------
-    y += 14;
+    let y = 104;
+    rule(doc, y);
+    y += 12;
     doc.font(FONT_BOLD).fontSize(8).fillColor(MUTED).text("BILL TO", left, y, {
       lineBreak: false,
     });
@@ -220,6 +237,7 @@ async function generateInvoicePdfBuffer({
       customer.area,
       primaryContact ? primaryContact.name : "",
       primaryContact ? primaryContact.phone : "",
+      customer.email || "",
     ]
       .filter(Boolean)
       .join("  ·  ");
@@ -233,28 +251,93 @@ async function generateInvoicePdfBuffer({
         ellipsis: true,
       });
 
-    // ---- Payment details -------------------------------------------------
-    y += 34;
+    // ---- Booking & rental -------------------------------------------------
+    y += 24;
     rule(doc, y);
+    y += 12;
+    doc
+      .font(FONT_BOLD)
+      .fontSize(8)
+      .fillColor(MUTED)
+      .text("BOOKING & RENTAL", left, y, { lineBreak: false });
     y += 14;
+
+    if (booking) {
+      const days =
+        booking.startDate && booking.endDate
+          ? `${diffBusinessDays(booking.startDate, booking.endDate) + 1} days`
+          : "–";
+      const period =
+        booking.startDate && booking.endDate
+          ? `${booking.startDate} – ${booking.endDate}`
+          : "–";
+      const rate = booking.flatPricePerDay
+        ? `MK ${Number(booking.flatPricePerDay).toLocaleString("en-US")}/day flat (agreed)`
+        : `MK ${Number(booking.ratePerChairPerDay || 0).toLocaleString("en-US")}/chair/day`;
+
+      labelValue(doc, left, y, "BOOKING", booking.code || "–", half);
+      labelValue(doc, col2, y, "RENTAL PERIOD", period, half);
+      y += 34;
+      labelValue(doc, left, y, "DAYS", days, half);
+      labelValue(
+        doc,
+        col2,
+        y,
+        "CHAIRS",
+        booking.qty != null ? `${booking.qty} chairs` : "–",
+        half,
+      );
+      y += 34;
+      labelValue(doc, left, y, "RATE", rate, half);
+      labelValue(
+        doc,
+        col2,
+        y,
+        "VENUE",
+        booking.venue || booking.status || "–",
+        half,
+      );
+      y += 34;
+      labelValue(
+        doc,
+        left,
+        y,
+        "BOOKING STATUS",
+        booking.status || "–",
+        half,
+      );
+      const extra = [
+        booking.pickupDate ? `Pickup ${booking.pickupDate}` : "",
+        booking.returnedDate ? `Returned ${booking.returnedDate}` : "",
+      ]
+        .filter(Boolean)
+        .join("  ·  ");
+      labelValue(doc, col2, y, "PICKUP / RETURNED", extra || "–", half);
+      y += 34;
+    } else {
+      doc
+        .font(FONT)
+        .fontSize(9.5)
+        .fillColor(MUTED)
+        .text("No booking linked to this payment", left, y, {
+          width,
+          lineBreak: false,
+        });
+      y += 30;
+    }
+
+    // ---- Payment details -------------------------------------------------
+    rule(doc, y);
+    y += 12;
     doc.font(FONT_BOLD).fontSize(8).fillColor(MUTED).text("PAYMENT DETAILS", left, y, {
       lineBreak: false,
     });
     y += 14;
-
-    const col2 = left + width / 2 + 8;
     labelValue(doc, left, y, "INVOICE NUMBER", invoiceNumber, half);
     labelValue(doc, col2, y, "PAYMENT DATE", payment.paidDate, half);
     y += 34;
     labelValue(doc, left, y, "METHOD", methodLabel(payment.method), half);
-    labelValue(
-      doc,
-      col2,
-      y,
-      "REFERENCE",
-      payment.reference || "–",
-      half,
-    );
+    labelValue(doc, col2, y, "REFERENCE", payment.reference || "–", half);
     y += 34;
     labelValue(
       doc,
@@ -273,13 +356,11 @@ async function generateInvoicePdfBuffer({
       half,
     );
     y += 34;
-    labelValue(doc, left, y, "BOOKING", booking ? booking.code : "–", half);
-    labelValue(doc, col2, y, "CUSTOMER STATUS", customer.status || "ACTIVE", half);
 
     // ---- Amounts ---------------------------------------------------------
-    y += 44;
+    y += 10;
     rule(doc, y);
-    y += 16;
+    y += 14;
     doc.font(FONT_BOLD).fontSize(10).fillColor(SLATE).text("AMOUNT PAID", left, y, {
       lineBreak: false,
     });
@@ -287,12 +368,25 @@ async function generateInvoicePdfBuffer({
       .font(FONT_BOLD)
       .fontSize(24)
       .fillColor(BLUE)
-      .text(mk(payment.amount), left, y + 14, {
+      .text(mk(payment.amount), left, y - 6, {
         width,
         align: "right",
         lineBreak: false,
       });
-    y += 46;
+    y += 34;
+    doc.font(FONT).fontSize(9.5).fillColor(SLATE).text("Balance before payment", left, y, {
+      lineBreak: false,
+    });
+    doc
+      .font(FONT_BOLD)
+      .fontSize(9.5)
+      .fillColor(NAVY)
+      .text(mk(balanceBefore), left, y, {
+        width,
+        align: "right",
+        lineBreak: false,
+      });
+    y += 18;
     doc.font(FONT).fontSize(9.5).fillColor(SLATE).text("Balance after payment", left, y, {
       lineBreak: false,
     });
@@ -306,15 +400,29 @@ async function generateInvoicePdfBuffer({
         y,
         { width, align: "right", lineBreak: false },
       );
+    y += 26;
+    rule(doc, y);
+    y += 12;
+    doc
+      .font(FONT)
+      .fontSize(8.5)
+      .fillColor(MUTED)
+      .text(
+        "Payment methods: Airtel Money · Mpamba · Cash · Bank transfer   ·   whole Kwacha",
+        left,
+        y,
+        { width, lineBreak: false },
+      );
 
     // ---- Signature -------------------------------------------------------
-    y += 40;
+    // Anchored well inside the bottom margin so it can never push a page.
+    y = 660;
     rule(doc, y);
-    y += 26;
+    y += 22;
     const sigWidth = 150;
     if (signature) {
       try {
-        doc.image(signature, right - sigWidth, y - 8, { width: sigWidth });
+        doc.image(signature, right - sigWidth, y - 10, { width: sigWidth });
       } catch {
         // signature file unreadable — the caption below still signs the page
       }
@@ -323,7 +431,7 @@ async function generateInvoicePdfBuffer({
       .font(FONT)
       .fontSize(9)
       .fillColor(MUTED)
-      .text("Authorised signature", right - sigWidth, y + 24, {
+      .text("Authorised signature", right - sigWidth, y + 20, {
         width: sigWidth,
         align: "center",
         lineBreak: false,
@@ -332,7 +440,7 @@ async function generateInvoicePdfBuffer({
       .font(FONT_BOLD)
       .fontSize(9.5)
       .fillColor(NAVY)
-      .text(businessName, left, y + 6, {
+      .text(businessName, left, y + 4, {
         width: right - sigWidth - 16,
         lineBreak: false,
         ellipsis: true,
@@ -344,28 +452,29 @@ async function generateInvoicePdfBuffer({
       .text(
         "This invoice was generated automatically when the payment was recorded.",
         left,
-        y + 20,
+        y + 18,
         { width: right - sigWidth - 16, lineBreak: false, ellipsis: true },
       );
 
     // ---- Footer ----------------------------------------------------------
-    const footerY = doc.page.height - 36;
-    rule(doc, footerY - 8);
+    // Inside the bottom margin (maxY = height - 48 ≈ 793).
+    const footerY = doc.page.height - 70;
+    rule(doc, footerY);
     doc
       .font(FONT)
       .fontSize(7.5)
       .fillColor(MUTED)
       .text(
-        `Generated ${toBusinessDate()} · whole Kwacha · Africa/Blantyre`,
+        `Generated ${toBusinessDate()} · Africa/Blantyre`,
         left,
-        footerY,
+        footerY + 8,
         { width, align: "left", lineBreak: false },
       );
     doc
       .font(FONT)
       .fontSize(7.5)
       .fillColor(MUTED)
-      .text(invoiceNumber, left, footerY, {
+      .text(invoiceNumber, left, footerY + 8, {
         width,
         align: "right",
         lineBreak: false,
@@ -378,7 +487,10 @@ async function generateInvoicePdfBuffer({
 module.exports = {
   generateInvoicePdfBuffer,
   METHOD_LABELS,
-  // exported for tests
+  // exported for tests and for the amount-due statement (shared layout)
   loadLogo,
   loadSignature,
+  rule,
+  labelValue,
+  mk,
 };

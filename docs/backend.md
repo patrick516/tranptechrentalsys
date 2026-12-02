@@ -99,7 +99,7 @@ Base: `/api/v1`
 | `customers` | `GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `POST /:id/status`, `POST /:id/contacts`, `PATCH /:id/contacts/:contactId`, `DELETE /:id/contacts/:contactId`, `DELETE /:id` (ADMIN, archive) |
 | `bookings` | `GET /`, `POST /`, `GET /:id`, `POST /:id/pickup`, `POST /:id/return`, `POST /:id/extend`, `POST /:id/cancel` |
 | `payments` | `GET /`, `POST /` (also generates the invoice PDF — returns `{ data, invoice, invoiceError }`), `POST /:id/void` |
-| `invoices` | `POST /:documentId/share` — send an invoice PDF on WhatsApp (ADMIN/STAFF); always 200 with `delivered`, `reason`, `phone`, `waLink` fallback |
+| `invoices` | `GET /amount-due/:customerId` (summary + prefilled texts), `GET /amount-due/:customerId/pdf` (statement PDF), `POST /amount-due/:customerId/share` (ADMIN/STAFF), `POST /:documentId/share` — send an invoice PDF on WhatsApp (ADMIN/STAFF); always 200 with `delivered`, `reason`, `phone`, `waLink`, `message`/`emailSubject`/`emailBody`/`emailLink`/`emailTo` fallback |
 | `ledger` | `GET /`, `POST /adjustments`, `POST /:id/void` |
 | `promises` | `GET /`, `POST /`, `PATCH /:id/status` |
 | `interactions` | `GET /`, `POST /` |
@@ -253,10 +253,15 @@ payment is stored — a PDF failure never loses the payment, it comes back as
 1. **Number** — `nextInvoiceNumber()` takes the next value from
    `Settings.invoiceSeq` with an atomic `$inc` (`INV-0001`, `INV-0002`, …;
    timestamp fallback if settings are missing).
-2. **Render** — `generateInvoicePdfBuffer()` (pdfkit, A4): logo fetched once
-   from the RentalsLogo URL (24 h cache, skipped offline/in tests), the
-   signature from `src/images/signature.png`, BILL TO / PAYMENT DETAILS /
-   AMOUNT PAID + balance after / signature block.
+2. **Render** — `generateInvoicePdfBuffer()` (pdfkit, A4, single page): logo
+   fetched once from the RentalsLogo URL (24 h cache, skipped offline/in
+   tests), the signature from `src/images/signature.png`, header, a
+   **BOOKING & RENTAL** block (code, rental period `start – end` using
+   inclusive business days, chairs, rate, venue, status, pickup/returned),
+   BILL TO / PAYMENT DETAILS (invoice number, payment date, method,
+   **reference**, payer, payer phone) / AMOUNT PAID + balance before and
+   after + payment-methods line / signature block, footer inside the margins
+   (anything past `maxY` would spawn an extra page).
 3. **File** — uploaded through `files/storage.js` and stored as a Document with
    `kind: INVOICE` under `customers/<CODE>/invoices/<YYYY-MM>`
    (`customerFolderPath`), linked back via `paymentId`.
@@ -264,16 +269,35 @@ payment is stored — a PDF failure never loses the payment, it comes back as
 
 **Sharing** (`POST /invoices/:documentId/share`, ADMIN/STAFF):
 sends the stored PDF as a WhatsApp document to the number used for the payment.
-Phone priority: explicit `phone` body → `payment.payerPhone` → the customer's
-primary contact → first contact. `WHATSAPP_MODE` (`auto` sends, `link` only
-returns a wa.me link, `off` disables) and the per-contact opt-out gate apply.
-The endpoint **always answers 200** with `delivered`, `reason`
+Body: `{ phone?, force?, message? }` — an edited `message` is sent instead of
+the default. Phone priority: explicit `phone` body → `payment.payerPhone` →
+the customer's primary contact → first contact. `WHATSAPP_MODE` (`auto` sends,
+`link` only returns a wa.me link, `off` disables) and the per-contact opt-out
+gate apply. The endpoint **always answers 200** with `delivered`, `reason`
 (`WHATSAPP_NOT_CONFIGURED`, `LINK_MODE`, `SEND_FAILED`, `WHATSAPP_OPT_OUT`, …),
-`phone`, `waLink` (wa.me fallback with a short greeting) and `alreadyShared`
+`phone`, `waLink` (wa.me built from the final message), `alreadyShared`
 (dedupe: a successful send to the same number is not repeated unless
-`force: true`). Send failures are reported, not thrown — the UI offers
+`force: true`) and the prefilled texts `message`, `emailSubject`, `emailBody`,
+`emailLink` (mailto), `emailTo` (customer email) so the portal can show,
+edit and copy them. Send failures are reported, not thrown — the UI offers
 copy-PDF + open-chat fallbacks. Successful sends update
 `Document.sharedAt`/`sharedToPhone` and write an `INVOICE_SHARED` audit entry.
+Texts come from `services/shareTexts.js#buildInvoiceShareTexts()`.
+
+**Amount due** (statement of account, `services/amountDue.js`):
+`GET /invoices/amount-due/:customerId` (ADMIN/STAFF/VIEWER) returns a snapshot
+of what the customer owes **as of today** — `charges` (positive non-voided
+ledger entries), `credits` (negative entries), `payments` (confirmed), and
+`amountDue` from the same `calcBalance()` maths the portal shows — plus
+`openBookings` (RESERVED/OUT, max 8), business/contact info and the prefilled
+texts from `buildAmountDueShareTexts()`. It is deliberately **not** called a
+quotation: the charges already exist and chairs may already be out.
+`GET …/pdf` renders `services/exports/amountDuePdf.js` (single A4: header,
+customer, open bookings, breakdown, big AMOUNT DUE, settle note, footer).
+`POST …/share` (ADMIN/STAFF, body `{ phone?, message? }`) sends that PDF on
+WhatsApp with the same always-200 payload/gates as invoice sharing, writes an
+`AMOUNT_DUE_SHARED` audit entry on success, and has **no dedupe** (staff may
+re-send a statement at any time).
 
 ## 11. Reports
 

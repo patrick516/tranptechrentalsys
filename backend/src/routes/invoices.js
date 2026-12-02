@@ -1,5 +1,6 @@
-// Invoices: sharing a generated invoice PDF with the customer on WhatsApp.
-// Generation lives in the payments route; this file only sends and tracks.
+// Invoices: sharing a generated invoice PDF with the customer on WhatsApp,
+// plus the amount-due statement (snapshot of everything owed as of today).
+// Generation lives in the payments route; this file sends and tracks.
 const express = require("express");
 const { z } = require("zod");
 const { requireAuth } = require("../middleware/auth");
@@ -9,6 +10,7 @@ const { AppError } = require("../middleware/errors");
 const Document = require("../models/Document");
 const Customer = require("../models/Customer");
 const Payment = require("../models/Payment");
+const Settings = require("../models/Settings");
 const { normalizePhone } = require("../utils/phone");
 const { canSendChannel } = require("../services/messaging/optin");
 const { readDocument } = require("../services/files/storage");
@@ -17,12 +19,44 @@ const { buildWhatsAppLink } = require("../services/whatsapp/link");
 const waConfig = require("../config/whatsapp");
 const { writeAuditLog } = require("../utils/audit");
 const logger = require("../lib/logger");
+const { getAmountDue } = require("../services/amountDue");
+const { generateAmountDuePdfBuffer } = require("../services/exports/amountDuePdf");
+const {
+  buildInvoiceShareTexts,
+} = require("../services/shareTexts");
 
 const router = express.Router();
 
 const shareSchema = z.object({
   phone: z.string().trim().max(30).optional().default(""),
   force: z.boolean().optional().default(false),
+  // The portal shows the prefilled text before sending and lets staff edit
+  // it — the edited version goes out when provided.
+  message: z.string().trim().max(2000).optional().default(""),
+});
+
+// Manual broken-chairs inputs (typed in the Amount-due dialog): qty >= 1
+// includes the section, otherwise the statement stays a plain amount due.
+const brokenFields = {
+  brokenQty: z.coerce.number().int().min(0).max(10000).optional().default(0),
+  brokenPrice: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(100000000)
+    .optional()
+    .default(0),
+  settlement: z.enum(["PAYS", "REPLACES"]).optional().default("PAYS"),
+};
+
+const amountDueQuerySchema = z.object(brokenFields);
+
+const amountDueShareSchema = z.object({
+  phone: z.string().trim().max(30).optional().default(""),
+  // The portal shows the prefilled text before sending and lets staff edit
+  // it — the edited version goes out when provided.
+  message: z.string().trim().max(2000).optional().default(""),
+  ...brokenFields,
 });
 
 router.use(requireAuth);
@@ -46,9 +80,248 @@ function invoiceFileName(doc) {
   return `${number.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
 }
 
-function sharePayload({ delivered, reason = "", phone, error = "", waLink = "", alreadyShared = false, sharedAt = null, providerMessageId = null }) {
-  return { delivered, reason, phone, error, waLink, alreadyShared, sharedAt, providerMessageId };
+function sharePayload({
+  delivered,
+  reason = "",
+  phone,
+  error = "",
+  waLink = "",
+  alreadyShared = false,
+  sharedAt = null,
+  providerMessageId = null,
+  message = "",
+  emailSubject = "",
+  emailBody = "",
+  emailLink = "",
+  emailTo = "",
+}) {
+  return {
+    delivered,
+    reason,
+    phone,
+    error,
+    waLink,
+    alreadyShared,
+    sharedAt,
+    providerMessageId,
+    message,
+    emailSubject,
+    emailBody,
+    emailLink,
+    emailTo,
+  };
 }
+
+// ---------------------------------------------------------------------------
+// Amount due — statement of account as of today (PDF + prefilled sharing)
+// ---------------------------------------------------------------------------
+
+router.get(
+  "/amount-due/:customerId",
+  requireRoles("ADMIN", "STAFF", "VIEWER"),
+  validate({ query: amountDueQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const data = await getAmountDue(req.params.customerId, req.query);
+      if (!data) {
+        return next(new AppError("Customer not found", 404, "NOT_FOUND"));
+      }
+      return res.status(200).json({ data });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+router.get(
+  "/amount-due/:customerId/pdf",
+  requireRoles("ADMIN", "STAFF", "VIEWER"),
+  validate({ query: amountDueQuerySchema }),
+  async (req, res, next) => {
+    try {
+      const data = await getAmountDue(req.params.customerId, req.query);
+      if (!data) {
+        return next(new AppError("Customer not found", 404, "NOT_FOUND"));
+      }
+      const buffer = await generateAmountDuePdfBuffer(data);
+      res.set("Content-Type", "application/pdf");
+      res.set(
+        "Content-Disposition",
+        `inline; filename="AmountDue_${data.customer.code}_${data.asOf}.pdf"`,
+      );
+      return res.status(200).send(buffer);
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+// Send the amount-due PDF on WhatsApp. Always 200 with the prefilled
+// message + wa.me / mailto links so the portal can show and copy them.
+router.post(
+  "/amount-due/:customerId/share",
+  requireRoles("ADMIN", "STAFF"),
+  validate({ body: amountDueShareSchema }),
+  async (req, res, next) => {
+    let phone = "";
+    let waLink = "";
+    let message = "";
+    let emailSubject = "";
+    let emailBody = "";
+    let emailLink = "";
+    let emailTo = "";
+    try {
+      const data = await getAmountDue(req.params.customerId, req.body);
+      if (!data) {
+        return next(new AppError("Customer not found", 404, "NOT_FOUND"));
+      }
+
+      message = (req.body.message || "").trim() || data.message;
+      emailSubject = data.emailSubject;
+      emailBody = data.emailBody;
+      emailLink = data.emailLink;
+      emailTo = data.customer.email || "";
+
+      if (req.body.phone) {
+        phone = normalizePhone(req.body.phone);
+        if (!phone) {
+          return next(new AppError("That phone number is not valid", 400, "VALIDATION_ERROR"));
+        }
+      } else {
+        phone = data.phone || "";
+      }
+      if (!phone) {
+        return next(
+          new AppError("No phone number available for this customer", 400, "VALIDATION_ERROR"),
+        );
+      }
+      waLink = buildWhatsAppLink(phone, message);
+
+      // Respect an explicit WhatsApp opt-out on the matching contact.
+      const customer = await Customer.findById(data.customer._id).lean();
+      const contact = pickContact(customer, phone);
+      if (contact && contactPhone(contact) === phone) {
+        const gate = canSendChannel(contact, "WHATSAPP");
+        if (!gate.allowed) {
+          return res.status(200).json({
+            data: sharePayload({
+              delivered: false,
+              reason: gate.reason,
+              phone,
+              waLink,
+              message,
+              emailSubject,
+              emailBody,
+              emailLink,
+              emailTo,
+            }),
+          });
+        }
+      }
+
+      if (waConfig.mode === "off") {
+        return res.status(200).json({
+          data: sharePayload({
+            delivered: false,
+            reason: "WHATSAPP_DISABLED",
+            phone,
+            waLink,
+            message,
+            emailSubject,
+            emailBody,
+            emailLink,
+            emailTo,
+          }),
+        });
+      }
+      if (waConfig.mode !== "auto") {
+        return res.status(200).json({
+          data: sharePayload({
+            delivered: false,
+            reason: "LINK_MODE",
+            phone,
+            waLink,
+            message,
+            emailSubject,
+            emailBody,
+            emailLink,
+            emailTo,
+          }),
+        });
+      }
+      if (!whatsapp.isConfigured()) {
+        return res.status(200).json({
+          data: sharePayload({
+            delivered: false,
+            reason: "WHATSAPP_NOT_CONFIGURED",
+            phone,
+            waLink,
+            message,
+            emailSubject,
+            emailBody,
+            emailLink,
+            emailTo,
+          }),
+        });
+      }
+
+      const buffer = await generateAmountDuePdfBuffer(data);
+      const sent = await whatsapp.sendDocumentBuffer(phone, {
+        buffer,
+        mimeType: "application/pdf",
+        filename: `AmountDue_${data.customer.code}_${data.asOf}.pdf`,
+      });
+
+      const sharedAt = new Date();
+      await writeAuditLog({
+        userId: req.user._id,
+        action: "AMOUNT_DUE_SHARED",
+        entityType: "CUSTOMER",
+        entityId: data.customer._id,
+        after: {
+          phone,
+          channel: "WHATSAPP",
+          amountDue: data.amountDue,
+          asOf: data.asOf,
+        },
+        req,
+      });
+
+      return res.status(200).json({
+        data: sharePayload({
+          delivered: true,
+          phone,
+          sharedAt,
+          providerMessageId: sent.providerMessageId,
+          waLink,
+          message,
+          emailSubject,
+          emailBody,
+          emailLink,
+        }),
+      });
+    } catch (err) {
+      logger.warn("Amount-due WhatsApp share failed", { message: err.message });
+      return res.status(200).json({
+        data: sharePayload({
+          delivered: false,
+          reason: "SEND_FAILED",
+          phone,
+          error: err.message,
+          waLink,
+          message,
+          emailSubject,
+          emailBody,
+          emailLink,
+        }),
+      });
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Invoice sharing
+// ---------------------------------------------------------------------------
 
 // POST /invoices/:documentId/share — send the invoice PDF to a phone number.
 // Always 200 with `delivered: true/false`: the frontend needs the wa.me
@@ -61,6 +334,22 @@ router.post(
   async (req, res, next) => {
     let phone = "";
     let waLink = "";
+    let message = "";
+    let emailSubject = "";
+    let emailBody = "";
+    let emailLink = "";
+    let emailTo = "";
+    // Prefilled texts travel with every response so the portal can show and
+    // copy them (and rebuild wa.me / mailto links after an edit).
+    const common = () => ({
+      phone,
+      waLink,
+      message,
+      emailSubject,
+      emailBody,
+      emailLink,
+      emailTo,
+    });
     try {
       const doc = await Document.findById(req.params.documentId).lean();
       if (!doc) {
@@ -76,6 +365,20 @@ router.post(
       const payment = doc.paymentId
         ? await Payment.findById(doc.paymentId).lean()
         : null;
+
+      const invoiceNumber = String(doc.title || "").split("·")[0].trim();
+      const settings = await Settings.findOne({ key: "default" }).lean();
+      const texts = buildInvoiceShareTexts({
+        customer,
+        payment,
+        invoiceNumber,
+        businessName: settings?.businessName || undefined,
+      });
+      message = (req.body.message || "").trim() || texts.message;
+      emailSubject = texts.emailSubject;
+      emailBody = texts.emailBody;
+      emailLink = texts.emailLink;
+      emailTo = customer?.email || "";
 
       // Phone priority: explicit choice → payer phone on the payment →
       // the customer's primary contact → first contact.
@@ -97,8 +400,7 @@ router.post(
         );
       }
 
-      const waText = `Hello ${customer?.name || "there"}, your invoice ${String(doc.title || "").split("·")[0].trim()} for MK ${Number(payment?.amount || 0).toLocaleString("en-US")} is ready. Thank you.`;
-      waLink = buildWhatsAppLink(phone, waText);
+      waLink = buildWhatsAppLink(phone, message);
 
       // Respect an explicit WhatsApp opt-out on the matching contact.
       const contact = pickContact(customer, phone);
@@ -109,8 +411,7 @@ router.post(
             data: sharePayload({
               delivered: false,
               reason: gate.reason,
-              phone,
-              waLink,
+              ...common(),
             }),
           });
         }
@@ -122,9 +423,8 @@ router.post(
           data: sharePayload({
             delivered: false,
             alreadyShared: true,
-            phone,
             sharedAt: doc.sharedAt,
-            waLink,
+            ...common(),
           }),
         });
       }
@@ -134,8 +434,7 @@ router.post(
           data: sharePayload({
             delivered: false,
             reason: "WHATSAPP_DISABLED",
-            phone,
-            waLink,
+            ...common(),
           }),
         });
       }
@@ -145,8 +444,7 @@ router.post(
           data: sharePayload({
             delivered: false,
             reason: "LINK_MODE",
-            phone,
-            waLink,
+            ...common(),
           }),
         });
       }
@@ -155,8 +453,7 @@ router.post(
           data: sharePayload({
             delivered: false,
             reason: "WHATSAPP_NOT_CONFIGURED",
-            phone,
-            waLink,
+            ...common(),
           }),
         });
       }
@@ -185,10 +482,9 @@ router.post(
       return res.status(200).json({
         data: sharePayload({
           delivered: true,
-          phone,
           sharedAt,
           providerMessageId: sent.providerMessageId,
-          waLink,
+          ...common(),
         }),
       });
     } catch (err) {
@@ -199,9 +495,8 @@ router.post(
         data: sharePayload({
           delivered: false,
           reason: "SEND_FAILED",
-          phone,
           error: err.message,
-          waLink,
+          ...common(),
         }),
       });
     }

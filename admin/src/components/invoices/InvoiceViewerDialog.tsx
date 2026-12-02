@@ -1,7 +1,8 @@
 // Invoice viewer: shows the generated PDF and shares it with the customer on
 // WhatsApp. Opening from Payments auto-shares to the number used for the
 // payment; when WhatsApp cannot deliver, copy-PDF and wa.me chat fallbacks
-// are offered so the invoice still reaches the customer.
+// are offered so the invoice still reaches the customer. Prefilled WhatsApp
+// and email texts are displayed for editing and manual copy either way.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -9,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  Mail,
   MessageCircle,
   Send,
 } from "lucide-react";
@@ -23,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 interface ShareResult {
   delivered: boolean;
@@ -32,6 +35,11 @@ interface ShareResult {
   waLink: string;
   alreadyShared: boolean;
   sharedAt: string | null;
+  message: string;
+  emailSubject: string;
+  emailBody: string;
+  emailLink: string;
+  emailTo: string;
 }
 
 interface InvoiceViewerDialogProps {
@@ -69,6 +77,26 @@ function shareDate(iso: string | null): string {
   });
 }
 
+// Title looks like "INV-0001 · MK 20,000 · 2026-11-30" — derive sensible
+// prefilled texts before the first share response arrives.
+function textsFromTitle(title: string): {
+  message: string;
+  emailSubject: string;
+  emailBody: string;
+} {
+  const parts = title.split("·").map((s) => s.trim());
+  const number = parts[0] || "Invoice";
+  const amount = parts[1] || "";
+  const date = parts[2] || "";
+  const forAmount = amount ? ` for ${amount}` : "";
+  const onDate = date ? ` dated ${date}` : "";
+  return {
+    message: `Hello! Here is your invoice ${number}${forAmount}${onDate}. Please find the PDF attached. Thank you!`,
+    emailSubject: `Invoice ${number}${amount ? ` - ${amount}` : ""}`,
+    emailBody: `Hello,\n\nPlease find invoice ${number}${forAmount}${onDate} attached.\n\nThank you,\nTranpTech Chair Rentals`,
+  };
+}
+
 export default function InvoiceViewerDialog({
   docId,
   title,
@@ -87,6 +115,12 @@ export default function InvoiceViewerDialog({
   const [copyState, setCopyState] = useState<"" | "copied" | "downloaded">(
     "",
   );
+  const [message, setMessage] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [textCopy, setTextCopy] = useState<"" | "msg" | "email">("");
+  // Staff edits win over later server defaults for that field only.
+  const editedRef = useRef({ message: false, emailSubject: false, emailBody: false });
   const autoSharedRef = useRef("");
 
   const doShare = useCallback(
@@ -99,11 +133,25 @@ export default function InvoiceViewerDialog({
           `/invoices/${docId}/share`,
           {
             method: "POST",
-            body: { phone: phoneInput.trim(), force },
+            body: {
+              phone: phoneInput.trim(),
+              force,
+              message: message.trim(),
+            },
           },
         );
         setShare(res.data);
+        if (!editedRef.current.message && res.data.message) {
+          setMessage(res.data.message);
+        }
+        if (!editedRef.current.emailSubject && res.data.emailSubject) {
+          setEmailSubject(res.data.emailSubject);
+        }
+        if (!editedRef.current.emailBody && res.data.emailBody) {
+          setEmailBody(res.data.emailBody);
+        }
       } catch (err) {
+        const fallback = textsFromTitle(title);
         setShare({
           delivered: false,
           reason: "REQUEST_FAILED",
@@ -112,12 +160,17 @@ export default function InvoiceViewerDialog({
           waLink: "",
           alreadyShared: false,
           sharedAt: null,
+          message: fallback.message,
+          emailSubject: fallback.emailSubject,
+          emailBody: fallback.emailBody,
+          emailLink: "",
+          emailTo: "",
         });
       } finally {
         setSharing(false);
       }
     },
-    [docId, phoneInput],
+    [docId, phoneInput, message, title],
   );
 
   // Load the PDF whenever a new invoice is opened.
@@ -130,7 +183,12 @@ export default function InvoiceViewerDialog({
       setShare(null);
       setPhoneInput("");
       setCopyState("");
+      setTextCopy("");
+      setMessage("");
+      setEmailSubject("");
+      setEmailBody("");
       setError("");
+      editedRef.current = { message: false, emailSubject: false, emailBody: false };
       return;
     }
 
@@ -139,6 +197,12 @@ export default function InvoiceViewerDialog({
     setShare(null);
     setCopyState("");
     setPhoneInput("");
+    setTextCopy("");
+    editedRef.current = { message: false, emailSubject: false, emailBody: false };
+    const seeded = textsFromTitle(title);
+    setMessage(seeded.message);
+    setEmailSubject(seeded.emailSubject);
+    setEmailBody(seeded.emailBody);
 
     (async () => {
       try {
@@ -161,7 +225,7 @@ export default function InvoiceViewerDialog({
     return () => {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [docId]);
+  }, [docId, title]);
 
   // Auto-share once per invoice when opened from Payments.
   useEffect(() => {
@@ -216,9 +280,26 @@ export default function InvoiceViewerDialog({
     ? "Send again"
     : "Send on WhatsApp";
 
+  const waDigits = (share?.phone || "").replace(/\D/g, "");
+  const liveWaLink = waDigits
+    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`
+    : (share?.waLink || "");
+  const emailTo = share?.emailTo || "";
+  const liveMailLink = `mailto:${emailTo ? encodeURIComponent(emailTo) : ""}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
+
+  async function copyText(text: string, which: "msg" | "email") {
+    try {
+      await navigator.clipboard.writeText(text);
+      setTextCopy(which);
+      window.setTimeout(() => setTextCopy(""), 2000);
+    } catch {
+      /* clipboard unavailable — the textarea can be selected manually */
+    }
+  }
+
   return (
     <Dialog open={Boolean(docId)} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-4xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="pr-8">{title}</DialogTitle>
           <DialogDescription>
@@ -298,14 +379,92 @@ export default function InvoiceViewerDialog({
               <span>{statusText}</span>
               {share && !share.delivered && !share.alreadyShared && share.waLink && (
                 <span className="ml-1 underline decoration-dotted">
-                  Save the PDF above, then attach it in the chat.
+                  Save the PDF below, then attach it in the chat.
                 </span>
               )}
             </p>
           )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="inv-wa-msg">
+                WhatsApp message (prefilled — edit if needed)
+              </Label>
+              <Textarea
+                id="inv-wa-msg"
+                rows={4}
+                value={message}
+                onChange={(e) => {
+                  editedRef.current.message = true;
+                  setMessage(e.target.value);
+                }}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void copyText(message, "msg")}
+                  disabled={!message}
+                >
+                  <Copy aria-hidden />
+                  {textCopy === "msg" ? "Copied" : "Copy message"}
+                </Button>
+                {waDigits && (
+                  <Button variant="outline" size="sm" asChild>
+                    <a
+                      href={liveWaLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <MessageCircle aria-hidden />
+                      Open chat
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="inv-email-subj">Email subject</Label>
+              <Input
+                id="inv-email-subj"
+                value={emailSubject}
+                onChange={(e) => {
+                  editedRef.current.emailSubject = true;
+                  setEmailSubject(e.target.value);
+                }}
+              />
+              <Label htmlFor="inv-email-body">Email body</Label>
+              <Textarea
+                id="inv-email-body"
+                rows={4}
+                value={emailBody}
+                onChange={(e) => {
+                  editedRef.current.emailBody = true;
+                  setEmailBody(e.target.value);
+                }}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void copyText(emailBody, "email")}
+                  disabled={!emailBody}
+                >
+                  <Copy aria-hidden />
+                  {textCopy === "email" ? "Copied" : "Copy email"}
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href={liveMailLink}>
+                    <Mail aria-hidden />
+                    Open email
+                  </a>
+                </Button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="max-h-[58vh] overflow-auto rounded-md border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+        <div className="max-h-[42vh] overflow-auto rounded-md border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
           {loading && (
             <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500 dark:text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -327,7 +486,7 @@ export default function InvoiceViewerDialog({
             <iframe
               src={url}
               title={title}
-              className="h-[58vh] w-full bg-white dark:bg-slate-800"
+              className="h-[42vh] w-full bg-white dark:bg-slate-800"
             />
           )}
         </div>

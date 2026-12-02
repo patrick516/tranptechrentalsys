@@ -2,7 +2,7 @@
 // Picking a customer shows what they owe and pre-fills the payment amount with it.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, Banknote, CheckCircle2, Receipt, Scale } from "lucide-react";
+import { AlertCircle, Banknote, CheckCircle2, FileText, Receipt, Scale } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
 import { matchesQuery } from "../../utils";
@@ -12,6 +12,7 @@ import StatsCard from "../../components/common/StatsCard";
 import DataTable, { type Column } from "../../components/common/DataTable";
 import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import InvoiceViewerDialog from "../../components/invoices/InvoiceViewerDialog";
+import AmountDueDialog from "../../components/invoices/AmountDueDialog";
 import SelectField from "../../components/forms/SelectField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +71,8 @@ export default function PaymentsPage() {
     title: string;
   } | null>(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  // Amount-due statement for the customer picked in the payment form.
+  const [amountDueOpen, setAmountDueOpen] = useState(false);
 
   // Global search hands off /payments?q=<term> — filter both tables to it.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -433,7 +436,10 @@ export default function PaymentsPage() {
                 id="payCustomer"
                 label="Customer"
                 value={payCustomerId}
-                onValueChange={setPayCustomerId}
+                onValueChange={(v) => {
+                  setPayCustomerId(v);
+                  setAmountDueOpen(false);
+                }}
                 placeholder={
                   customerOptions.length ? undefined : "No customers yet"
                 }
@@ -470,6 +476,22 @@ export default function PaymentsPage() {
                   </div>
                 </div>
               )}
+
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!payCustomerId}
+                  onClick={() => setAmountDueOpen(true)}
+                >
+                  <FileText aria-hidden />
+                  Amount due
+                </Button>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Statement of account to send to the customer
+                </span>
+              </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -666,6 +688,11 @@ export default function PaymentsPage() {
         title={invoice?.title || invoice?.number || "Invoice"}
         autoShare
         onClose={() => setInvoiceOpen(false)}
+      />
+
+      <AmountDueDialog
+        customerId={amountDueOpen ? payCustomerId : null}
+        onClose={() => setAmountDueOpen(false)}
       />
     </div>
   );
