@@ -75,7 +75,7 @@ async function generateAmountDuePdfBuffer(s) {
 
     // ---- Header ----------------------------------------------------------
     const y0 = 48;
-    const logoHeight = 26;
+    const logoHeight = 30;
     const titleBlockWidth = 150;
     let nameX = left;
     if (logo) {
@@ -179,10 +179,15 @@ async function generateAmountDuePdfBuffer(s) {
         .font(FONT)
         .fontSize(9.5)
         .fillColor(MUTED)
-        .text("No open bookings — no chairs currently reserved or out.", left, y, {
-          width,
-          lineBreak: false,
-        });
+        .text(
+          "No open bookings — no chairs currently reserved or out.",
+          left,
+          y,
+          {
+            width,
+            lineBreak: false,
+          },
+        );
       y += 26;
     } else {
       for (const b of open.slice(0, 6)) {
@@ -343,9 +348,7 @@ async function generateAmountDuePdfBuffer(s) {
       .fontSize(7.5)
       .fillColor(MUTED)
       .text(
-        broken
-          ? `Total due as of ${asOf}`
-          : `Amount due as of ${asOf}`,
+        broken ? `Total due as of ${asOf}` : `Amount due as of ${asOf}`,
         left,
         footerY + 8,
         {

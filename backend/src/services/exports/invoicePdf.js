@@ -98,11 +98,15 @@ function labelValue(doc, x, y, label, value, width) {
     width,
     lineBreak: false,
   });
-  doc.font(FONT_BOLD).fontSize(9.5).fillColor(NAVY).text(String(value), x, y + 11, {
-    width,
-    lineBreak: false,
-    ellipsis: true,
-  });
+  doc
+    .font(FONT_BOLD)
+    .fontSize(9.5)
+    .fillColor(NAVY)
+    .text(String(value), x, y + 11, {
+      width,
+      lineBreak: false,
+      ellipsis: true,
+    });
 }
 
 /**
@@ -158,11 +162,8 @@ async function generateInvoicePdfBuffer({
 
     const balanceBefore = Number(balance || 0) + Number(payment.amount || 0);
 
-    // ---- Header: logo + company on the left, INVOICE block on the right ---
-    // The logo is wide (505×94), so it is kept short (26pt high) and the
-    // name gets a fixed single-line box that cannot collide with INVOICE.
     const y0 = 48;
-    const logoHeight = 26;
+    const logoHeight = 30;
     const invBlockWidth = 150;
     let nameX = left;
     if (logo) {
@@ -194,7 +195,11 @@ async function generateInvoicePdfBuffer({
       .font(FONT_BOLD)
       .fontSize(24)
       .fillColor(BLUE)
-      .text("INVOICE", invX, y0 - 4, { width: invBlockWidth, align: "right", lineBreak: false });
+      .text("INVOICE", invX, y0 - 4, {
+        width: invBlockWidth,
+        align: "right",
+        lineBreak: false,
+      });
     doc
       .font(FONT_BOLD)
       .fontSize(11)
@@ -298,14 +303,7 @@ async function generateInvoicePdfBuffer({
         half,
       );
       y += 34;
-      labelValue(
-        doc,
-        left,
-        y,
-        "BOOKING STATUS",
-        booking.status || "–",
-        half,
-      );
+      labelValue(doc, left, y, "BOOKING STATUS", booking.status || "–", half);
       const extra = [
         booking.pickupDate ? `Pickup ${booking.pickupDate}` : "",
         booking.returnedDate ? `Returned ${booking.returnedDate}` : "",
@@ -329,9 +327,13 @@ async function generateInvoicePdfBuffer({
     // ---- Payment details -------------------------------------------------
     rule(doc, y);
     y += 12;
-    doc.font(FONT_BOLD).fontSize(8).fillColor(MUTED).text("PAYMENT DETAILS", left, y, {
-      lineBreak: false,
-    });
+    doc
+      .font(FONT_BOLD)
+      .fontSize(8)
+      .fillColor(MUTED)
+      .text("PAYMENT DETAILS", left, y, {
+        lineBreak: false,
+      });
     y += 14;
     labelValue(doc, left, y, "INVOICE NUMBER", invoiceNumber, half);
     labelValue(doc, col2, y, "PAYMENT DATE", payment.paidDate, half);
@@ -361,9 +363,13 @@ async function generateInvoicePdfBuffer({
     y += 10;
     rule(doc, y);
     y += 14;
-    doc.font(FONT_BOLD).fontSize(10).fillColor(SLATE).text("AMOUNT PAID", left, y, {
-      lineBreak: false,
-    });
+    doc
+      .font(FONT_BOLD)
+      .fontSize(10)
+      .fillColor(SLATE)
+      .text("AMOUNT PAID", left, y, {
+        lineBreak: false,
+      });
     doc
       .font(FONT_BOLD)
       .fontSize(24)
@@ -374,9 +380,13 @@ async function generateInvoicePdfBuffer({
         lineBreak: false,
       });
     y += 34;
-    doc.font(FONT).fontSize(9.5).fillColor(SLATE).text("Balance before payment", left, y, {
-      lineBreak: false,
-    });
+    doc
+      .font(FONT)
+      .fontSize(9.5)
+      .fillColor(SLATE)
+      .text("Balance before payment", left, y, {
+        lineBreak: false,
+      });
     doc
       .font(FONT_BOLD)
       .fontSize(9.5)
@@ -387,9 +397,13 @@ async function generateInvoicePdfBuffer({
         lineBreak: false,
       });
     y += 18;
-    doc.font(FONT).fontSize(9.5).fillColor(SLATE).text("Balance after payment", left, y, {
-      lineBreak: false,
-    });
+    doc
+      .font(FONT)
+      .fontSize(9.5)
+      .fillColor(SLATE)
+      .text("Balance after payment", left, y, {
+        lineBreak: false,
+      });
     doc
       .font(FONT_BOLD)
       .fontSize(9.5)
