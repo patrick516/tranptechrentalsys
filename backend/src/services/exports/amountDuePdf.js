@@ -287,49 +287,127 @@ async function generateAmountDuePdfBuffer(s) {
     y += 6;
     rule(doc, y);
     y += 16;
-    const headline = broken ? "TOTAL DUE" : "AMOUNT DUE";
-    const headlineValue = broken ? s.total : s.amountDue;
-    const dueNow = broken ? s.amountDue : null;
-    doc
-      .font(FONT_BOLD)
-      .fontSize(13)
-      .fillColor(NAVY)
-      .text(headline, left, y + 8, { lineBreak: false });
-    doc
-      .font(FONT_BOLD)
-      .fontSize(28)
-      .fillColor(BLUE)
-      .text(mk(headlineValue), left, y, {
-        width,
-        align: "right",
-        lineBreak: false,
-      });
-    y += 44;
-    if (broken) {
-      const sub =
-        broken.settlement === "PAYS"
-          ? `Amount due ${mk(dueNow)} + broken chairs ${mk(broken.amount)}`
-          : `Amount due ${mk(dueNow)} · broken chairs not charged`;
+
+    const payingBroken = Boolean(broken) && broken.settlement === "PAYS";
+
+    if (payingBroken) {
+      // Two figures: hire only, and hire + broken chairs.
+      const chairsLabel = `${broken.qty} broken chair${broken.qty === 1 ? "" : "s"}`;
+
+      doc
+        .font(FONT_BOLD)
+        .fontSize(11)
+        .fillColor(SLATE)
+        .text("WITHOUT BROKEN CHAIRS", left, y + 5, { lineBreak: false });
+      doc
+        .font(FONT_BOLD)
+        .fontSize(18)
+        .fillColor(NAVY)
+        .text(mk(s.amountDue), left, y, {
+          width,
+          align: "right",
+          lineBreak: false,
+        });
+      y += 26;
+      doc
+        .font(FONT)
+        .fontSize(9)
+        .fillColor(MUTED)
+        .text("Hire charges only, broken chairs settled separately", left, y, {
+          width,
+          lineBreak: false,
+        });
+      y += 18;
+
+      rule(doc, y);
+      y += 14;
+
+      doc
+        .font(FONT_BOLD)
+        .fontSize(13)
+        .fillColor(NAVY)
+        .text(`TOTAL WITH ${chairsLabel.toUpperCase()}`, left, y + 8, {
+          lineBreak: false,
+        });
+      doc
+        .font(FONT_BOLD)
+        .fontSize(28)
+        .fillColor(BLUE)
+        .text(mk(s.total), left, y, {
+          width,
+          align: "right",
+          lineBreak: false,
+        });
+      y += 44;
       doc
         .font(FONT)
         .fontSize(9)
         .fillColor(SLATE)
-        .text(sub, left, y, { width, lineBreak: false, ellipsis: true });
+        .text(
+          `Amount due ${mk(s.amountDue)} + broken chairs ${mk(broken.amount)}`,
+          left,
+          y,
+          { width, lineBreak: false, ellipsis: true },
+        );
       y += 15;
+      doc
+        .font(FONT)
+        .fontSize(9)
+        .fillColor(SLATE)
+        .text(
+          s.total > 0
+            ? `Settle by ${PAYMENT_METHODS} — payment is required before chair pickup.`
+            : "Nothing outstanding — this customer is fully settled.",
+          left,
+          y,
+          { width, lineBreak: false, ellipsis: true },
+        );
+    } else {
+      // Original single-figure layout (no broken chairs, or client replaces them).
+      const headline = broken ? "TOTAL DUE" : "AMOUNT DUE";
+      const headlineValue = broken ? s.total : s.amountDue;
+      const dueNow = broken ? s.amountDue : null;
+      doc
+        .font(FONT_BOLD)
+        .fontSize(13)
+        .fillColor(NAVY)
+        .text(headline, left, y + 8, { lineBreak: false });
+      doc
+        .font(FONT_BOLD)
+        .fontSize(28)
+        .fillColor(BLUE)
+        .text(mk(headlineValue), left, y, {
+          width,
+          align: "right",
+          lineBreak: false,
+        });
+      y += 44;
+      if (broken) {
+        doc
+          .font(FONT)
+          .fontSize(9)
+          .fillColor(SLATE)
+          .text(
+            `Amount due ${mk(dueNow)} · broken chairs not charged`,
+            left,
+            y,
+            { width, lineBreak: false, ellipsis: true },
+          );
+        y += 15;
+      }
+      doc
+        .font(FONT)
+        .fontSize(9)
+        .fillColor(SLATE)
+        .text(
+          headlineValue > 0
+            ? `Settle by ${PAYMENT_METHODS} — payment is required before chair pickup.`
+            : "Nothing outstanding — this customer is fully settled.",
+          left,
+          y,
+          { width, lineBreak: false, ellipsis: true },
+        );
     }
-    doc
-      .font(FONT)
-      .fontSize(9)
-      .fillColor(SLATE)
-      .text(
-        headlineValue > 0
-          ? `Settle by ${PAYMENT_METHODS} — payment is required before chair pickup.`
-          : "Nothing outstanding — this customer is fully settled.",
-        left,
-        y,
-        { width, lineBreak: false, ellipsis: true },
-      );
-
     // ---- Footer ----------------------------------------------------------
     const footerY = doc.page.height - 70;
     rule(doc, footerY);

@@ -6,9 +6,7 @@ import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
 const { normalizeBroken } = require("../../src/services/amountDue");
-const {
-  buildAmountDueShareTexts,
-} = require("../../src/services/shareTexts");
+const { buildAmountDueShareTexts } = require("../../src/services/shareTexts");
 const {
   generateAmountDuePdfBuffer,
 } = require("../../src/services/exports/amountDuePdf");
@@ -70,11 +68,18 @@ describe("normalizeBroken", () => {
 });
 
 describe("buildAmountDueShareTexts", () => {
-  const args = { customer, amountDue: 38000, asOf: "2026-12-02", charges: 38000 };
+  const args = {
+    customer,
+    amountDue: 38000,
+    asOf: "2026-12-02",
+    charges: 38000,
+  };
 
   it("keeps the plain amount-due wording when no broken chairs are included", () => {
     const texts = buildAmountDueShareTexts(args);
-    expect(texts.message).toContain("your amount due as of 2026-12-02 is MK 38,000");
+    expect(texts.message).toContain(
+      "your amount due as of 2026-12-02 is MK 38,000",
+    );
     expect(texts.message).not.toContain("broken");
     expect(texts.emailBody).not.toContain("TOTAL DUE");
     expect(texts.emailBody).toContain("AMOUNT DUE:             MK 38,000");
@@ -87,11 +92,14 @@ describe("buildAmountDueShareTexts", () => {
       total: 38000 + broken.charge,
       broken,
     });
-    expect(texts.message).toContain("your total due as of 2026-12-02 is MK 50,000");
-    expect(texts.message).toContain("includes MK 12,000 for 3 broken chairs (3 × MK 4,000)");
+    expect(texts.message).toContain(
+      "your amount due as of 2026-12-02 is MK 38,000 without broken chairs, or MK 50,000 with 3 broken chairs included (3 × MK 4,000 = MK 12,000)",
+    );
     expect(texts.emailBody).toContain("AMOUNT DUE:             MK 38,000");
-    expect(texts.emailBody).toContain("Broken chairs (3): MK 12,000  (3 × MK 4,000)");
-    expect(texts.emailBody).toContain("TOTAL DUE:              MK 50,000");
+    expect(texts.emailBody).toContain(
+      "Broken chairs (3): MK 12,000  (3 × MK 4,000)",
+    );
+    expect(texts.emailBody).toContain("TOTAL WITH BROKEN CHAIRS: MK 50,000");
   });
 
   it("shows the chairs as not charged when the client replaces them", () => {
@@ -105,8 +113,12 @@ describe("buildAmountDueShareTexts", () => {
       total: 38000 + broken.charge,
       broken,
     });
-    expect(texts.message).toContain("your amount due as of 2026-12-02 is MK 38,000");
-    expect(texts.message).toContain("3 broken chairs to be replaced by you — not charged");
+    expect(texts.message).toContain(
+      "your amount due as of 2026-12-02 is MK 38,000",
+    );
+    expect(texts.message).toContain(
+      "3 broken chairs to be replaced by you — not charged",
+    );
     expect(texts.emailBody).toContain("replaced by the client — not charged");
     expect(texts.emailBody).toContain("TOTAL DUE:              MK 38,000");
   });

@@ -20,10 +20,11 @@ const waConfig = require("../config/whatsapp");
 const { writeAuditLog } = require("../utils/audit");
 const logger = require("../lib/logger");
 const { getAmountDue } = require("../services/amountDue");
-const { generateAmountDuePdfBuffer } = require("../services/exports/amountDuePdf");
+const { sendMail } = require("../lib/mailer");
 const {
-  buildInvoiceShareTexts,
-} = require("../services/shareTexts");
+  generateAmountDuePdfBuffer,
+} = require("../services/exports/amountDuePdf");
+const { buildInvoiceShareTexts } = require("../services/shareTexts");
 
 const router = express.Router();
 
@@ -59,6 +60,16 @@ const amountDueShareSchema = z.object({
   ...brokenFields,
 });
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const amountDueEmailSchema = z.object({
+  // Empty = use the customer's email on file.
+  to: z.string().trim().max(200).optional().default(""),
+  // The dialog lets staff edit the subject/body — the edited versions go out.
+  subject: z.string().trim().max(300).optional().default(""),
+  body: z.string().trim().max(5000).optional().default(""),
+  ...brokenFields,
+});
 router.use(requireAuth);
 
 function contactPhone(contact) {
@@ -76,7 +87,10 @@ function pickContact(customer, phoneE164) {
 
 function invoiceFileName(doc) {
   // title looks like "INV-0001 · MK 20,000 · 2026-11-30"
-  const number = String(doc.title || "").split("·")[0].trim() || "invoice";
+  const number =
+    String(doc.title || "")
+      .split("·")[0]
+      .trim() || "invoice";
   return `${number.replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
 }
 
@@ -185,14 +199,24 @@ router.post(
       if (req.body.phone) {
         phone = normalizePhone(req.body.phone);
         if (!phone) {
-          return next(new AppError("That phone number is not valid", 400, "VALIDATION_ERROR"));
+          return next(
+            new AppError(
+              "That phone number is not valid",
+              400,
+              "VALIDATION_ERROR",
+            ),
+          );
         }
       } else {
         phone = data.phone || "";
       }
       if (!phone) {
         return next(
-          new AppError("No phone number available for this customer", 400, "VALIDATION_ERROR"),
+          new AppError(
+            "No phone number available for this customer",
+            400,
+            "VALIDATION_ERROR",
+          ),
         );
       }
       waLink = buildWhatsAppLink(phone, message);
@@ -319,14 +343,80 @@ router.post(
   },
 );
 
+// Email the amount-due statement WITH the PDF attached (same document the
+// dialog previews, including the broken-chairs choice).
+router.post(
+  "/amount-due/:customerId/email",
+  requireRoles("ADMIN", "STAFF"),
+  validate({ body: amountDueEmailSchema }),
+  async (req, res, next) => {
+    try {
+      const data = await getAmountDue(req.params.customerId, req.body);
+      if (!data) {
+        return next(new AppError("Customer not found", 404, "NOT_FOUND"));
+      }
+
+      const to = (req.body.to || data.customer.email || "").trim();
+      if (!to || !EMAIL_RE.test(to)) {
+        return next(
+          new AppError(
+            "No valid email address — type one in the dialog or add it to the customer",
+            400,
+            "VALIDATION_ERROR",
+          ),
+        );
+      }
+
+      const subject = req.body.subject || data.emailSubject;
+      const text = req.body.body || data.emailBody;
+      const buffer = await generateAmountDuePdfBuffer(data);
+      const filename = `AmountDue_${data.customer.code}_${data.asOf}.pdf`;
+
+      const result = await sendMail({
+        to,
+        subject,
+        text,
+        attachments: [
+          { filename, content: buffer, contentType: "application/pdf" },
+        ],
+      });
+
+      if (result.mode === "smtp") {
+        await writeAuditLog({
+          userId: req.user._id,
+          action: "AMOUNT_DUE_SHARED",
+          entityType: "CUSTOMER",
+          entityId: data.customer._id,
+          after: {
+            email: to,
+            channel: "EMAIL",
+            amountDue: data.amountDue,
+            total: data.total,
+            asOf: data.asOf,
+          },
+          req,
+        });
+      }
+
+      return res.status(200).json({
+        data: { delivered: result.mode === "smtp", mode: result.mode, to },
+      });
+    } catch (err) {
+      logger.warn("Amount-due email failed", { message: err.message });
+      return next(
+        new AppError(
+          `Email could not be sent: ${err.message}`,
+          502,
+          "EMAIL_FAILED",
+        ),
+      );
+    }
+  },
+);
 // ---------------------------------------------------------------------------
 // Invoice sharing
 // ---------------------------------------------------------------------------
 
-// POST /invoices/:documentId/share — send the invoice PDF to a phone number.
-// Always 200 with `delivered: true/false`: the frontend needs the wa.me
-// fallback link when WhatsApp cannot take the file (number not on WhatsApp,
-// opt-out, API not configured…).
 router.post(
   "/:documentId/share",
   requireRoles("ADMIN", "STAFF"),
@@ -356,7 +446,9 @@ router.post(
         return next(new AppError("Invoice not found", 404, "NOT_FOUND"));
       }
       if (doc.kind !== "INVOICE") {
-        return next(new AppError("Only invoices can be shared", 400, "VALIDATION_ERROR"));
+        return next(
+          new AppError("Only invoices can be shared", 400, "VALIDATION_ERROR"),
+        );
       }
 
       const customer = doc.customerId
@@ -366,7 +458,9 @@ router.post(
         ? await Payment.findById(doc.paymentId).lean()
         : null;
 
-      const invoiceNumber = String(doc.title || "").split("·")[0].trim();
+      const invoiceNumber = String(doc.title || "")
+        .split("·")[0]
+        .trim();
       const settings = await Settings.findOne({ key: "default" }).lean();
       const texts = buildInvoiceShareTexts({
         customer,
@@ -385,7 +479,13 @@ router.post(
       if (req.body.phone) {
         phone = normalizePhone(req.body.phone);
         if (!phone) {
-          return next(new AppError("That phone number is not valid", 400, "VALIDATION_ERROR"));
+          return next(
+            new AppError(
+              "That phone number is not valid",
+              400,
+              "VALIDATION_ERROR",
+            ),
+          );
         }
       } else if (payment?.payerPhone) {
         phone = normalizePhone(payment.payerPhone) || "";
@@ -396,7 +496,11 @@ router.post(
       }
       if (!phone) {
         return next(
-          new AppError("No phone number available for this invoice", 400, "VALIDATION_ERROR"),
+          new AppError(
+            "No phone number available for this invoice",
+            400,
+            "VALIDATION_ERROR",
+          ),
         );
       }
 

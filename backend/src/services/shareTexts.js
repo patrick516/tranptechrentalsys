@@ -47,7 +47,12 @@ function buildInvoiceShareTexts({
     .filter((line, i, arr) => !(line === "" && arr[i - 1] === ""))
     .join("\n");
 
-  return { message, emailSubject, emailBody, emailLink: buildMailLink(emailSubject, emailBody) };
+  return {
+    message,
+    emailSubject,
+    emailBody,
+    emailLink: buildMailLink(emailSubject, emailBody),
+  };
 }
 
 /** WhatsApp + email texts for the amount-due statement.
@@ -71,7 +76,7 @@ function buildAmountDueShareTexts({
 
   let message;
   if (broken && broken.settlement === "PAYS") {
-    message = `Hello ${name}${code}, your total due as of ${asOf} is ${grand} — that includes ${mk(broken.amount)} for ${broken.qty} broken chair${broken.qty === 1 ? "" : "s"} (${broken.qty} × ${mk(broken.pricePerChair)}). Kindly settle by ${PAYMENT_METHODS} — payment is required before chair pickup. Thank you — ${businessName}.`;
+    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${due} without broken chairs, or ${grand} with ${broken.qty} broken chair${broken.qty === 1 ? "" : "s"} included (${broken.qty} × ${mk(broken.pricePerChair)} = ${mk(broken.amount)}). Kindly settle by ${PAYMENT_METHODS} — payment is required before chair pickup. Thank you — ${businessName}.`;
   } else if (broken) {
     message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand}. Note: ${broken.qty} broken chair${broken.qty === 1 ? "" : "s"} to be replaced by you — not charged. Kindly settle by ${PAYMENT_METHODS} — payment is required before chair pickup. Thank you — ${businessName}.`;
   } else {
@@ -85,7 +90,7 @@ function buildAmountDueShareTexts({
     ? broken.settlement === "PAYS"
       ? [
           `  Broken chairs (${broken.qty}): ${mk(broken.amount)}  (${broken.qty} × ${mk(broken.pricePerChair)})`,
-          `  TOTAL DUE:              ${grand}`,
+          `  TOTAL WITH BROKEN CHAIRS: ${grand}`,
         ]
       : [
           `  Broken chairs (${broken.qty}): replaced by the client — not charged`,
@@ -101,7 +106,7 @@ function buildAmountDueShareTexts({
       ? `  Adjustments & waivers: ${
           credits < 0 ? `− ${mk(Math.abs(credits))}` : mk(credits)
         }`
-      : "",
+      : null,
     `  Payments received:      ${mk(payments)}`,
     `  AMOUNT DUE:             ${due}`,
     ...brokenLines,
@@ -110,7 +115,7 @@ function buildAmountDueShareTexts({
     "",
     "Thank you,",
     businessName,
-  ].filter(Boolean);
+  ].filter((line) => line !== null);
   const emailBody = bodyLines.join("\n");
 
   return {

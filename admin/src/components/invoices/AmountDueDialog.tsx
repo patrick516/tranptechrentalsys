@@ -92,8 +92,7 @@ interface AmountDueDialogProps {
 const REASON_LABELS: Record<string, string> = {
   WHATSAPP_DISABLED: "WhatsApp sending is turned off on this server.",
   LINK_MODE: "WhatsApp runs in link mode — open the chat to send it manually.",
-  WHATSAPP_NOT_CONFIGURED:
-    "The WhatsApp API is not configured on this server.",
+  WHATSAPP_NOT_CONFIGURED: "The WhatsApp API is not configured on this server.",
   SEND_FAILED:
     "WhatsApp could not take the file — the number may not be on WhatsApp.",
   WHATSAPP_OPT_OUT: "This contact has opted out of WhatsApp messages.",
@@ -145,15 +144,22 @@ export default function AmountDueDialog({
   const [emailBody, setEmailBody] = useState("");
   const [textCopy, setTextCopy] = useState<"" | "msg" | "email">("");
   const [pdfCopy, setPdfCopy] = useState<"" | "copied" | "downloaded">("");
-  // Optional broken-chairs block (manual quantity + price, only shown when
-  // the staff ticks the box — clients who broke nothing never see it).
+  const [emailInput, setEmailInput] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [brokenOn, setBrokenOn] = useState(false);
   const [brokenQty, setBrokenQty] = useState("");
   const [brokenPrice, setBrokenPrice] = useState("");
   const [settlement, setSettlement] = useState<"PAYS" | "REPLACES">("PAYS");
-  // Once staff edit a text themselves, later share responses must not
-  // overwrite their wording with the server defaults.
-  const editedRef = useRef({ message: false, emailSubject: false, emailBody: false });
+
+  const editedRef = useRef({
+    message: false,
+    emailSubject: false,
+    emailBody: false,
+  });
 
   const brokenNow = parseBroken(brokenOn, brokenQty, brokenPrice);
   const brokenCharge = brokenNow
@@ -212,7 +218,16 @@ export default function AmountDueDialog({
     } finally {
       setSharing(false);
     }
-  }, [customerId, phoneInput, message, emailSubject, emailBody, data, brokenNow, settlement]);
+  }, [
+    customerId,
+    phoneInput,
+    message,
+    emailSubject,
+    emailBody,
+    data,
+    brokenNow,
+    settlement,
+  ]);
 
   // Debounced query string for the broken-chairs block: the summary, PDF and
   // prefilled texts all follow the form once typing pauses. "" = plain
@@ -229,11 +244,17 @@ export default function AmountDueDialog({
   // Reset everything when a different customer is opened (independent of the
   // broken-chairs query, which changes far more often).
   useEffect(() => {
-    editedRef.current = { message: false, emailSubject: false, emailBody: false };
+    editedRef.current = {
+      message: false,
+      emailSubject: false,
+      emailBody: false,
+    };
     setShare(null);
     setPhoneInput("");
     setTextCopy("");
     setPdfCopy("");
+    setEmailInput("");
+    setEmailStatus(null);
     setError("");
     setBrokenOn(false);
     setBrokenQty("");
@@ -327,6 +348,48 @@ export default function AmountDueDialog({
       setPdfCopy("downloaded");
     }
   }
+  async function sendEmailWithPdf() {
+    if (!customerId) return;
+    setEmailSending(true);
+    setEmailStatus(null);
+    try {
+      const res = await apiRequest<{
+        data: { delivered: boolean; mode: string; to: string };
+      }>(`/invoices/amount-due/${customerId}/email`, {
+        method: "POST",
+        body: {
+          to: emailInput.trim(),
+          subject: emailSubject.trim(),
+          body: emailBody.trim(),
+          ...(brokenNow
+            ? {
+                brokenQty: brokenNow.qty,
+                brokenPrice: brokenNow.price,
+                settlement,
+              }
+            : {}),
+        },
+      });
+      setEmailStatus(
+        res.data.delivered
+          ? {
+              ok: true,
+              text: `Email with the PDF attached was sent to ${res.data.to}`,
+            }
+          : {
+              ok: false,
+              text: "Email is not set up on the server yet (log mode) — nothing was sent.",
+            },
+      );
+    } catch (err) {
+      setEmailStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not send the email",
+      });
+    } finally {
+      setEmailSending(false);
+    }
+  }
 
   async function copyText(text: string, which: "msg" | "email") {
     try {
@@ -341,21 +404,26 @@ export default function AmountDueDialog({
   const waDigits = (share?.phone || data?.phone || "").replace(/\D/g, "");
   const liveWaLink = waDigits
     ? `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`
-    : (share?.waLink || data?.waLink || "");
+    : share?.waLink || data?.waLink || "";
   const emailTo = share?.emailTo || data?.customer.email || "";
   const liveMailLink = `mailto:${emailTo ? encodeURIComponent(emailTo) : ""}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
 
   const statusText = share
     ? share.delivered
       ? `Sent to ${share.phone} on WhatsApp`
-      : REASON_LABELS[share.reason] || share.error || "Could not send automatically."
+      : REASON_LABELS[share.reason] ||
+        share.error ||
+        "Could not send automatically."
     : "";
 
   const canSend = Boolean(customerId) && !sharing;
   const owing = (data?.amountDue ?? 0) > 0;
 
   return (
-    <Dialog open={Boolean(customerId)} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={Boolean(customerId)}
+      onOpenChange={(next) => !next && onClose()}
+    >
       <DialogContent className="max-h-[92vh] overflow-hidden sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle className="pr-8">
@@ -395,28 +463,45 @@ export default function AmountDueDialog({
                     {formatMK(data.payments)}
                   </p>
                 </div>
-                <div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {brokenNow
-                      ? "Total due"
-                      : owing
-                        ? "Amount due"
-                        : "Balance"}
-                  </p>
-                  <p
-                    className={`text-sm font-bold tabular-nums ${
-                      (brokenNow ? totalNow : owing ? data.amountDue : 0) > 0
-                        ? "text-red-600 dark:text-red-400"
-                        : "text-emerald-700 dark:text-emerald-400"
-                    }`}
-                  >
-                    {brokenNow
-                      ? formatMK(totalNow)
-                      : owing
-                        ? formatMK(data.amountDue)
-                        : "Nothing owing"}
-                  </p>
-                </div>
+                {brokenNow && settlement === "PAYS" ? (
+                  <div className="space-y-0.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Without broken chairs
+                    </p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {formatMK(data.amountDue)}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      With broken chairs
+                    </p>
+                    <p className="text-sm font-bold tabular-nums text-red-600 dark:text-red-400">
+                      {formatMK(totalNow)}
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {brokenNow
+                        ? "Total due"
+                        : owing
+                          ? "Amount due"
+                          : "Balance"}
+                    </p>
+                    <p
+                      className={`text-sm font-bold tabular-nums ${
+                        (brokenNow ? totalNow : owing ? data.amountDue : 0) > 0
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-emerald-700 dark:text-emerald-400"
+                      }`}
+                    >
+                      {brokenNow
+                        ? formatMK(totalNow)
+                        : owing
+                          ? formatMK(data.amountDue)
+                          : "Nothing owing"}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {data.openBookings.length > 0 && (
@@ -454,9 +539,7 @@ export default function AmountDueDialog({
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="broken-price">
-                        Price per chair (MK)
-                      </Label>
+                      <Label htmlFor="broken-price">Price per chair (MK)</Label>
                       <Input
                         id="broken-price"
                         type="number"
@@ -499,7 +582,7 @@ export default function AmountDueDialog({
                   <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
                     {brokenNow
                       ? settlement === "PAYS"
-                        ? `Adds ${formatMK(brokenNow.qty * brokenNow.price)} to the total — the PDF and message update to show total due ${formatMK(totalNow)}.`
+                        ? `Without broken chairs ${formatMK(data.amountDue)} · with ${brokenNow.qty} broken chair${brokenNow.qty === 1 ? "" : "s"} ${formatMK(totalNow)}. The PDF shows both.`
                         : `Broken chairs not charged (the client replaces them) — total due ${formatMK(totalNow)}.`
                       : "Enter the quantity and price to include broken chairs in the total."}
                   </p>
@@ -519,7 +602,11 @@ export default function AmountDueDialog({
                 inputMode="tel"
               />
             </div>
-            <Button size="sm" onClick={() => void doShare()} disabled={!canSend}>
+            <Button
+              size="sm"
+              onClick={() => void doShare()}
+              disabled={!canSend}
+            >
               {sharing ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (
@@ -566,9 +653,15 @@ export default function AmountDueDialog({
               }`}
             >
               {share?.delivered ? (
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <CheckCircle2
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden
+                />
               ) : (
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <AlertTriangle
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden
+                />
               )}
               <span>{statusText}</span>
               {share && !share.delivered && share.waLink && (
@@ -604,6 +697,17 @@ export default function AmountDueDialog({
               </Button>
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="amount-due-email-to">Email address</Label>
+              <Input
+                id="amount-due-email-to"
+                type="email"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder={
+                  data?.customer.email ||
+                  "Customer has no email on file — type one"
+                }
+              />
               <Label htmlFor="amount-due-email-subj">Email subject</Label>
               <Input
                 id="amount-due-email-subj"
@@ -625,6 +729,18 @@ export default function AmountDueDialog({
               />
               <div className="flex flex-wrap gap-2">
                 <Button
+                  size="sm"
+                  onClick={() => void sendEmailWithPdf()}
+                  disabled={!customerId || emailSending}
+                >
+                  {emailSending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Send aria-hidden />
+                  )}
+                  {emailSending ? "Sending…" : "Send email with PDF"}
+                </Button>
+                <Button
                   variant="outline"
                   size="sm"
                   onClick={() => void copyText(emailBody, "email")}
@@ -636,10 +752,22 @@ export default function AmountDueDialog({
                 <Button variant="outline" size="sm" asChild>
                   <a href={liveMailLink}>
                     <Mail aria-hidden />
-                    Open email
+                    Open in mail app (no PDF)
                   </a>
                 </Button>
               </div>
+              {emailStatus && (
+                <p
+                  role="status"
+                  className={`rounded-md border px-3 py-2 text-xs ${
+                    emailStatus.ok
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-400"
+                      : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-400"
+                  }`}
+                >
+                  {emailStatus.text}
+                </p>
+              )}
             </div>
           </div>
 
@@ -656,7 +784,10 @@ export default function AmountDueDialog({
                 role="alert"
                 className="flex items-start gap-2 p-6 text-sm text-red-600 dark:text-red-400"
               >
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden
+                />
                 {error}
               </p>
             )}
