@@ -9,6 +9,8 @@ const Customer = require("../models/Customer");
 const Booking = require("../models/Booking");
 const PromiseModel = require("../models/Promise");
 const { toBusinessDate } = require("../utils/dates");
+const { createInvoiceForPayment } = require("../services/invoices");
+const logger = require("../lib/logger");
 const { writeAuditLog } = require("../utils/audit");
 const { AppError } = require("../middleware/errors");
 
@@ -70,8 +72,9 @@ router.post(
         return next(new AppError("Customer not found", 404, "NOT_FOUND"));
       }
 
+      let booking = null;
       if (req.body.bookingId) {
-        const booking = await Booking.findById(req.body.bookingId).lean();
+        booking = await Booking.findById(req.body.bookingId).lean();
         if (!booking) {
           return next(new AppError("Booking not found", 404, "NOT_FOUND"));
         }
@@ -115,7 +118,27 @@ router.post(
         req,
       });
 
-      return res.status(201).json({ data: payment });
+      // Every payment gets an invoice: rendered PDF, filed under the
+      // customer's invoices folder. A failure here must never lose the
+      // payment itself, so it is reported alongside instead of thrown.
+      let invoice = null;
+      let invoiceError = null;
+      try {
+        invoice = await createInvoiceForPayment({
+          payment,
+          customer,
+          booking,
+          userId: req.user._id,
+        });
+      } catch (invErr) {
+        invoiceError = invErr.message || "Invoice could not be generated";
+        logger.error("Invoice generation failed", {
+          paymentId: String(payment._id),
+          message: invErr.message,
+        });
+      }
+
+      return res.status(201).json({ data: payment, invoice, invoiceError });
     } catch (err) {
       return next(err);
     }

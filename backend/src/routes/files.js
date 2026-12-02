@@ -8,7 +8,13 @@ const { AppError } = require("../middleware/errors");
 const Document = require("../models/Document");
 const Customer = require("../models/Customer");
 const { createDocumentRecord } = require("../services/files/documents");
-const { sanitizeFolder, extensionFor } = require("../services/files/folders");
+const {
+  sanitizeFolder,
+  extensionFor,
+  groupForKind,
+  customerFolderPath,
+  GROUP_LABELS,
+} = require("../services/files/folders");
 const {
   uploadBuffer,
   readDocument,
@@ -25,6 +31,9 @@ const createFileSchema = z.object({
     "PAYMENT_PROOF",
     "REPORT_EXPORT",
     "OTHER",
+    "INVOICE",
+    "AGREEMENT",
+    "LETTER",
   ]),
   folder: z.string().trim().max(200).optional().default("general"),
   title: z.string().trim().min(1).max(200),
@@ -57,6 +66,19 @@ router.use(requireAuth);
 // ---------------------------------------------------------------------------
 // Folder tree (spec 9.6): built from the document records themselves
 // ---------------------------------------------------------------------------
+
+// YYYY-MM-DD for date maths. Uses the stored folder's month when it has one
+// (that is where the file physically lives) and falls back to createdAt in
+// UTC — never String(date).slice(), which yields "Sun Nov".
+function isoDay(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime())
+    ? new Date().toISOString().slice(0, 10)
+    : d.toISOString().slice(0, 10);
+}
+
+const GROUP_SEGMENTS = new Set(["invoices", "agreements", "letters"]);
+
 async function buildTree() {
   const [docs, customers] = await Promise.all([
     Document.find({}).sort({ createdAt: -1 }).lean(),
@@ -98,6 +120,9 @@ async function buildTree() {
     PAYMENT_PROOF: "Payments",
     REPORT_EXPORT: "Reports",
     OTHER: "Other",
+    INVOICE: "Invoice",
+    AGREEMENT: "Payment agreement",
+    LETTER: "Letter",
   };
 
   const touch = (node) => {
@@ -108,14 +133,20 @@ async function buildTree() {
     }
   };
 
+  const fileIndex = {};
+
   for (const doc of docs) {
     const customer = doc.customerId
       ? customersById.get(String(doc.customerId))
       : null;
 
-    const docDate = String(doc.createdAt || new Date()).slice(0, 10);
-    const year = docDate.slice(0, 4);
-    const month = docDate.slice(0, 7);
+    const folderParts = String(doc.folder || "").split("/").filter(Boolean);
+    const monthFromFolder = folderParts.find((p) => /^\d{4}-\d{2}$/.test(p));
+    const yearFromFolder = folderParts.find((p) => /^\d{4}$/.test(p));
+
+    const fallbackDay = isoDay(doc.createdAt);
+    const month = monthFromFolder || fallbackDay.slice(0, 7);
+    const year = yearFromFolder || month.slice(0, 4);
     const kindLabel = kindLabels[doc.kind] || doc.kind;
 
     let node = null;
@@ -128,24 +159,53 @@ async function buildTree() {
         `customers/${customer.code}`,
       );
       custNode.parent = roots[0];
-      const yearNode = ensure(custNode, "year", `${customer.code}/${year}`, year, `customers/${customer.code}/${year}`);
-      yearNode.parent = custNode;
-      const monthNode = ensure(
-        yearNode,
-        "month",
-        `${customer.code}/${month}`,
-        month,
-        `customers/${customer.code}/${month}`,
-      );
-      monthNode.parent = yearNode;
-      node = ensure(
-        monthNode,
-        "kind",
-        `${customer.code}/${month}/${doc.kind}`,
-        kindLabel,
-        `customers/${customer.code}/${month}/${doc.kind}`,
-      );
-      node.parent = monthNode;
+
+      const group = groupForKind(doc.kind);
+      if (group) {
+        // invoices / agreements / letters: named folder straight under the
+        // customer, months inside so everything sorts by date.
+        const groupNode = ensure(
+          custNode,
+          "group",
+          `${customer.code}/${group}`,
+          GROUP_LABELS[group] || group,
+          `customers/${customer.code}/${group}`,
+        );
+        groupNode.parent = custNode;
+        node = ensure(
+          groupNode,
+          "month",
+          `${customer.code}/${group}/${month}`,
+          month,
+          `customers/${customer.code}/${group}/${month}`,
+        );
+        node.parent = groupNode;
+      } else {
+        const yearNode = ensure(
+          custNode,
+          "year",
+          `${customer.code}/${year}`,
+          year,
+          `customers/${customer.code}/${year}`,
+        );
+        yearNode.parent = custNode;
+        const monthNode = ensure(
+          yearNode,
+          "month",
+          `${customer.code}/${month}`,
+          month,
+          `customers/${customer.code}/${month}`,
+        );
+        monthNode.parent = yearNode;
+        node = ensure(
+          monthNode,
+          "kind",
+          `${customer.code}/${month}/${doc.kind}`,
+          kindLabel,
+          `customers/${customer.code}/${month}/${doc.kind}`,
+        );
+        node.parent = monthNode;
+      }
     } else {
       const yearNode = ensure(roots[1], "year", `exports/${year}`, year, `exports/${year}`);
       yearNode.parent = roots[1];
@@ -168,6 +228,7 @@ async function buildTree() {
     }
 
     doc.folderPath = node.path;
+    fileIndex[String(doc._id)] = node.path;
     touch(node);
   }
 
@@ -193,19 +254,6 @@ async function buildTree() {
   }
 
   const totalBytes = docs.reduce((s, d) => s + (Number(d.sizeBytes) || 0), 0);
-
-  // map of document id -> folder path so the client can find files in a folder
-  const fileIndex = {};
-  for (const doc of docs) {
-    const customer = doc.customerId
-      ? customersById.get(String(doc.customerId))
-      : null;
-    const docDate = String(doc.createdAt || new Date()).slice(0, 10);
-    const month = docDate.slice(0, 7);
-    fileIndex[String(doc._id)] = customer && customer.code
-      ? `customers/${customer.code}/${month.slice(0, 4)}/${month}/${doc.kind}`
-      : `exports/${month.slice(0, 4)}/${month}/${doc.kind}`;
-  }
 
   return {
     roots,
@@ -248,19 +296,45 @@ router.get(
 
       if (req.query.path) {
         const parts = String(req.query.path).split("/").filter(Boolean);
+        const KIND_VALUES = [
+          "NATIONAL_ID",
+          "CONTRACT",
+          "PAYMENT_PROOF",
+          "REPORT_EXPORT",
+          "OTHER",
+          "INVOICE",
+          "AGREEMENT",
+          "LETTER",
+        ];
+        const KIND_FOR_GROUP = {
+          invoices: "INVOICE",
+          agreements: "AGREEMENT",
+          letters: "LETTER",
+        };
+
         if (parts[0] === "customers" && parts[1]) {
-          const customer = await Customer.findOne({ code: parts[1] }).select("_id").lean();
+          const customer = await Customer.findOne({ code: parts[1] })
+            .select("_id")
+            .lean();
           filter.customerId = customer ? customer._id : null;
-          const last = parts[parts.length - 1];
-          if (["NATIONAL_ID", "CONTRACT", "PAYMENT_PROOF", "REPORT_EXPORT", "OTHER"].includes(last)) {
-            filter.kind = last;
+          const group = parts.find((p) => GROUP_SEGMENTS.has(p));
+          if (group) {
+            filter.kind = KIND_FOR_GROUP[group];
+          } else {
+            const last = parts[parts.length - 1];
+            if (KIND_VALUES.includes(last)) filter.kind = last;
           }
         } else if (parts[0] === "exports") {
           filter.customerId = null;
           const last = parts[parts.length - 1];
-          if (["NATIONAL_ID", "CONTRACT", "PAYMENT_PROOF", "REPORT_EXPORT", "OTHER"].includes(last)) {
-            filter.kind = last;
-          }
+          if (KIND_VALUES.includes(last)) filter.kind = last;
+        }
+
+        // Month folders filter on the stored folder (that is where the tree
+        // got the month from), so the list always matches the tree.
+        const monthSegment = parts.find((p) => /^\d{4}-\d{2}$/.test(p));
+        if (monthSegment) {
+          filter.folder = { $regex: `(^|/)${monthSegment}(/|$)` };
         }
       }
 
@@ -346,9 +420,12 @@ router.post(
       const docDate = req.body.date || new Date().toISOString().slice(0, 10);
       const folder = sanitizeFolder(
         req.body.folder ||
-          (customer
-            ? `customers/${customer.code}/${docDate.slice(0, 4)}/${docDate.slice(0, 7)}/${kind}`
-            : `exports/${docDate.slice(0, 4)}/${docDate.slice(0, 7)}`),
+          customerFolderPath({
+            customer,
+            kind,
+            date: docDate,
+          }) ||
+          `exports/${docDate.slice(0, 4)}/${docDate.slice(0, 7)}`,
       );
 
       const stored = await uploadBuffer({

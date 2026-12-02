@@ -14,6 +14,9 @@ const settingsSchema = new mongoose.Schema(
     depositRequiredDefault: { type: Boolean, default: false },
     smsDailyCap: { type: Number, default: 100 },
     smsMode: { type: String, enum: ["live", "log"], default: "log" },
+    // Monotonic counter for invoice numbers (INV-0001, INV-0002, …),
+    // incremented atomically when a payment records its invoice.
+    invoiceSeq: { type: Number, default: 0 },
     phonePrefixes: {
       AIRTEL: { type: [String], default: ["+26599"] },
       TNM: { type: [String], default: ["+26588"] },

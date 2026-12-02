@@ -14,6 +14,14 @@ const documentSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    // Set on invoice documents so the share endpoint can find the payment
+    // (payer phone, amount) that produced it.
+    paymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Payment",
+      default: null,
+      index: true,
+    },
     kind: {
       type: String,
       enum: [
@@ -22,9 +30,16 @@ const documentSchema = new mongoose.Schema(
         "PAYMENT_PROOF",
         "REPORT_EXPORT",
         "OTHER",
+        "INVOICE",
+        "AGREEMENT",
+        "LETTER",
       ],
       required: true,
     },
+    // Invoice sharing bookkeeping: when and to which number the PDF was last
+    // sent on WhatsApp (used to avoid re-sending on every open).
+    sharedAt: { type: Date, default: null },
+    sharedToPhone: { type: String, default: "" },
     folder: { type: String, default: "general", trim: true },
     title: { type: String, required: true, trim: true },
     storageProvider: {

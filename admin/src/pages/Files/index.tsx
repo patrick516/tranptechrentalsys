@@ -18,6 +18,7 @@ import FormDialog from "../../components/common/FormDialog";
 import SelectField from "../../components/forms/SelectField";
 import FolderTree from "../../components/files/FolderTree";
 import FileViewer from "../../components/files/FileViewer";
+import InvoiceViewerDialog from "../../components/invoices/InvoiceViewerDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,17 @@ const KIND_LABELS: Record<string, string> = {
   PAYMENT_PROOF: "Payments",
   REPORT_EXPORT: "Reports",
   OTHER: "Other",
+  INVOICE: "Invoice",
+  AGREEMENT: "Payment agreement",
+  LETTER: "Letter",
+};
+
+// Per-customer group folders (invoices / agreements / letters) use their own
+// segment names in the tree instead of the year/month/kind layout.
+const GROUP_LABELS: Record<string, string> = {
+  invoices: "Invoices",
+  agreements: "Payment agreements",
+  letters: "Letters",
 };
 
 const KIND_OPTIONS = [
@@ -37,6 +49,9 @@ const KIND_OPTIONS = [
   { value: "PAYMENT_PROOF", label: "Payments" },
   { value: "REPORT_EXPORT", label: "Reports" },
   { value: "OTHER", label: "Other" },
+  { value: "INVOICE", label: "Invoice" },
+  { value: "AGREEMENT", label: "Payment agreement" },
+  { value: "LETTER", label: "Letter" },
 ];
 
 const UPLOAD_KIND_OPTIONS = KIND_OPTIONS.filter((o) => o.value !== "ALL");
@@ -59,7 +74,15 @@ export default function FilesPage() {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
 
-  const [viewer, setViewer] = useState<{ id: string; title: string } | null>(null);
+  const [viewer, setViewer] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  // Invoices open in the invoice dialog (with WhatsApp sharing), not the
+  // plain file viewer.
+  const [invoiceViewer, setInvoiceViewer] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   // Upload dialog state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -154,16 +177,17 @@ export default function FilesPage() {
     }
   }
 
-  const kindFromPath = path.split("/").pop() || "";
+  const segment = path.split("/").pop() || "";
   const folderTitle =
     path === "customers"
       ? "All customer folders"
       : path === "exports"
         ? "Exports by month"
-        : path.split("/").slice(-1)[0] === kindFromPath &&
-            KIND_OPTIONS.some((k) => k.value === kindFromPath)
-          ? `${path.split("/").slice(0, -1).join(" / ")} / ${KIND_LABELS[kindFromPath] || kindFromPath}`
-          : path.replaceAll("/", " / ");
+        : GROUP_LABELS[segment]
+          ? `${path.split("/").slice(0, -1).join(" / ")} / ${GROUP_LABELS[segment]}`
+          : KIND_OPTIONS.some((k) => k.value === segment)
+            ? `${path.split("/").slice(0, -1).join(" / ")} / ${KIND_LABELS[segment] || segment}`
+            : path.replaceAll("/", " / ");
 
   return (
     <div>
@@ -273,7 +297,11 @@ export default function FilesPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => setViewer({ id: f._id, title: f.title })}
+                        onClick={() =>
+                          f.kind === "INVOICE"
+                            ? setInvoiceViewer({ id: f._id, title: f.title })
+                            : setViewer({ id: f._id, title: f.title })
+                        }
                       >
                         Open
                       </Button>
@@ -357,6 +385,12 @@ export default function FilesPage() {
         docId={viewer?.id ?? null}
         title={viewer?.title ?? ""}
         onClose={() => setViewer(null)}
+      />
+
+      <InvoiceViewerDialog
+        docId={invoiceViewer?.id ?? null}
+        title={invoiceViewer?.title ?? ""}
+        onClose={() => setInvoiceViewer(null)}
       />
     </div>
   );

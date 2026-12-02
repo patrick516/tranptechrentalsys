@@ -2,7 +2,7 @@ import { apiRequest, apiUpload } from "./client";
 
 export interface FolderNode {
   id: string;
-  type: "root" | "customer" | "year" | "month" | "kind";
+  type: "root" | "customer" | "group" | "year" | "month" | "kind";
   label: string;
   path: string;
   fileCount: number;
@@ -12,7 +12,15 @@ export interface FolderNode {
 export interface FileDoc {
   _id: string;
   title: string;
-  kind: "NATIONAL_ID" | "CONTRACT" | "PAYMENT_PROOF" | "REPORT_EXPORT" | "OTHER";
+  kind:
+    | "NATIONAL_ID"
+    | "CONTRACT"
+    | "PAYMENT_PROOF"
+    | "REPORT_EXPORT"
+    | "OTHER"
+    | "INVOICE"
+    | "AGREEMENT"
+    | "LETTER";
   folder: string;
   customerId?: string | null;
   bookingId?: string | null;

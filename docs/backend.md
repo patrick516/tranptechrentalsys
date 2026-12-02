@@ -98,7 +98,8 @@ Base: `/api/v1`
 | `users` | `GET /`, `POST /`, `PATCH /:id/status` |
 | `customers` | `GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `POST /:id/status`, `POST /:id/contacts`, `PATCH /:id/contacts/:contactId`, `DELETE /:id/contacts/:contactId`, `DELETE /:id` (ADMIN, archive) |
 | `bookings` | `GET /`, `POST /`, `GET /:id`, `POST /:id/pickup`, `POST /:id/return`, `POST /:id/extend`, `POST /:id/cancel` |
-| `payments` | `GET /`, `POST /`, `POST /:id/void` |
+| `payments` | `GET /`, `POST /` (also generates the invoice PDF — returns `{ data, invoice, invoiceError }`), `POST /:id/void` |
+| `invoices` | `POST /:documentId/share` — send an invoice PDF on WhatsApp (ADMIN/STAFF); always 200 with `delivered`, `reason`, `phone`, `waLink` fallback |
 | `ledger` | `GET /`, `POST /adjustments`, `POST /:id/void` |
 | `promises` | `GET /`, `POST /`, `PATCH /:id/status` |
 | `interactions` | `GET /`, `POST /` |
@@ -122,7 +123,8 @@ src/services/
 ├── auth.service.js        login, refresh rotation, password change
 ├── customers.service.js   CRUD + contacts (add/update/remove) + archive
 ├── bookings.service.js    create, pickup, return, extend, cancel
-├── payments.js            record + void payments
+├── payments.js            record + void payments (POST / generates the invoice)
+├── invoices.js            invoice numbering + createInvoiceForPayment orchestration
 ├── ledger.js              post entries, void, adjustments
 ├── ledger.calc.js         pure maths: daily hire, late fee, balance, job evaluation
 ├── promises.js            create + status transitions
@@ -131,7 +133,8 @@ src/services/
 ├── reports.service.js     report payloads (used by the older endpoints)
 ├── reportStats.js         trends, ageing, collections, utilisation, CSV builders
 ├── search.service.js      global search: query builders + formatted groups per collection
-├── exports/               statement content, PDF, DOCX, filing into the tree
+├── exports/               statement content, PDF, DOCX, filing into the tree;
+│                          invoicePdf.js renders the payment invoice (logo + signature)
 ├── files/                 folders.js, storage.js, cloudinary.js, documents.js
 ├── messaging/             queue.js, router.js, optin.js
 ├── sms/                   textbee.js, network.js (Airtel/TNM routing), templates.js
@@ -228,10 +231,51 @@ POST /files               registers a document record for a file that already
 Folder layout (`files/folders.js`, spec 9.3):
 `customers/<CODE>/<year>/<YYYY-MM>/<kind>` for customer files, and
 `exports/<year>/<YYYY-MM>/<kind>` for everything else, where `kind` is one of
-`NATIONAL_ID`, `CONTRACT`, `PAYMENT_PROOF`, `REPORT_EXPORT`, `OTHER`.
+`NATIONAL_ID`, `CONTRACT`, `PAYMENT_PROOF`, `REPORT_EXPORT`, `OTHER`, plus the
+document groups `INVOICE`, `AGREEMENT`, `LETTER`.
+Three kinds get their own **named group folder directly under the customer**
+instead of the year/month/kind layout: `invoices`, `agreements` and `letters`,
+with `YYYY-MM` months inside — `customers/<CODE>/invoices/<YYYY-MM>` etc.
+(`customerFolderPath()` / `groupForKind()` decide; the tree, the `?path=` list
+filter and the upload derivation all use the same helper, so what the tree shows
+is where the file lives.)
 `sanitizeFolder()` strips spaces, dots and path tricks, so nothing can escape the tree.
 
-## 10. Reports
+## 10. Invoices
+
+Every confirmed payment immediately produces a PDF invoice — no manual step.
+
+**Generation** (`services/invoices.js` + `services/exports/invoicePdf.js`):
+`POST /payments` calls `createInvoiceForPayment()` inside a try/catch after the
+payment is stored — a PDF failure never loses the payment, it comes back as
+`invoiceError` next to `data`. The flow:
+
+1. **Number** — `nextInvoiceNumber()` takes the next value from
+   `Settings.invoiceSeq` with an atomic `$inc` (`INV-0001`, `INV-0002`, …;
+   timestamp fallback if settings are missing).
+2. **Render** — `generateInvoicePdfBuffer()` (pdfkit, A4): logo fetched once
+   from the RentalsLogo URL (24 h cache, skipped offline/in tests), the
+   signature from `src/images/signature.png`, BILL TO / PAYMENT DETAILS /
+   AMOUNT PAID + balance after / signature block.
+3. **File** — uploaded through `files/storage.js` and stored as a Document with
+   `kind: INVOICE` under `customers/<CODE>/invoices/<YYYY-MM>`
+   (`customerFolderPath`), linked back via `paymentId`.
+4. Response: `{ data: payment, invoice: { id, number, folder, title }, invoiceError }`.
+
+**Sharing** (`POST /invoices/:documentId/share`, ADMIN/STAFF):
+sends the stored PDF as a WhatsApp document to the number used for the payment.
+Phone priority: explicit `phone` body → `payment.payerPhone` → the customer's
+primary contact → first contact. `WHATSAPP_MODE` (`auto` sends, `link` only
+returns a wa.me link, `off` disables) and the per-contact opt-out gate apply.
+The endpoint **always answers 200** with `delivered`, `reason`
+(`WHATSAPP_NOT_CONFIGURED`, `LINK_MODE`, `SEND_FAILED`, `WHATSAPP_OPT_OUT`, …),
+`phone`, `waLink` (wa.me fallback with a short greeting) and `alreadyShared`
+(dedupe: a successful send to the same number is not repeated unless
+`force: true`). Send failures are reported, not thrown — the UI offers
+copy-PDF + open-chat fallbacks. Successful sends update
+`Document.sharedAt`/`sharedToPhone` and write an `INVOICE_SHARED` audit entry.
+
+## 11. Reports
 
 `src/services/reportStats.js` does the maths; `src/routes/reports.js` exposes it.
 
@@ -256,7 +300,7 @@ fleet utilisation, and an "important information" highlights section. Page
 numbers are stamped after layout via `bufferPages` + `switchToPage` (a
 `pageAdded` handler must not draw text — it re-enters the line wrapper mid-break).
 
-## 11. Security notes
+## 12. Security notes
 
 - CORS is an allowlist (`CORS_ORIGINS`), credentials enabled for the refresh cookie.
 - Request sanitisation strips `$…` and `…​.…` keys before validation.

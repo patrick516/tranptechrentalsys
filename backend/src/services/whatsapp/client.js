@@ -121,6 +121,51 @@ async function sendOrLink({ toPhone, templateKey, vars, body }) {
   }
 }
 
+// Sends a document (e.g. the invoice PDF) in two Graph API steps: upload the
+// bytes to the phone number's media store, then send a document message that
+// references the media id. Works without a public URL for the file.
+async function sendDocumentBuffer(toPhone, { buffer, mimeType = "application/pdf", filename = "document.pdf" }) {
+  assertConfigured();
+
+  const form = new FormData();
+  form.append("file", new Blob([buffer], { type: mimeType }), filename);
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "document");
+
+  const upRes = await fetch(`${API_BASE}/${config.phoneNumberId}/media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.accessToken}` },
+    body: form,
+  });
+  const upJson = await upRes.json().catch(() => ({}));
+  if (!upRes.ok) {
+    const detail = upJson?.error?.message || `WhatsApp media upload returned ${upRes.status}`;
+    const err = new Error(detail);
+    err.status = upRes.status;
+    err.code = upJson?.error?.code || "WHATSAPP_MEDIA_ERROR";
+    throw err;
+  }
+  const mediaId = upJson.id;
+  if (!mediaId) {
+    const err = new Error("WhatsApp media upload returned no media id");
+    err.status = 502;
+    err.code = "WHATSAPP_MEDIA_ERROR";
+    throw err;
+  }
+
+  const json = await callGraph(`/${config.phoneNumberId}/messages`, {
+    messaging_product: "whatsapp",
+    to: toPhone,
+    type: "document",
+    document: { id: mediaId, filename },
+  });
+  return {
+    providerMessageId: json?.messages?.[0]?.id || null,
+    status: "SENT",
+    channel: "WHATSAPP",
+  };
+}
+
 // Delivery/read status and inbound replies, used by the webhook.
 function parseStatusWebhook(body = {}) {
   const updates = [];
@@ -161,5 +206,6 @@ module.exports = {
   sendText,
   sendTemplate,
   sendOrLink,
+  sendDocumentBuffer,
   parseStatusWebhook,
 };

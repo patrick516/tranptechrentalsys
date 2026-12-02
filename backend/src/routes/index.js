@@ -18,6 +18,7 @@ const exportsRoutes = require("./exports");
 const auditRoutes = require("./audit");
 const webhooksRoutes = require("./webhooks");
 const searchRoutes = require("./search");
+const invoicesRoutes = require("./invoices");
 
 const router = express.Router();
 
@@ -44,5 +45,6 @@ router.use("/exports", exportsRoutes);
 router.use("/audit", auditRoutes);
 router.use("/webhooks", webhooksRoutes);
 router.use("/search", searchRoutes);
+router.use("/invoices", invoicesRoutes);
 
 module.exports = router;

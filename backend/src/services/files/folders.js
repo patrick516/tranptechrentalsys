@@ -39,6 +39,46 @@ function buildDocumentPath({ customer, kind, date }) {
   return sanitizeFolder(`exports/${year}/${month}/${kind || "general"}`);
 }
 
+// Per-customer document groups: these kinds get their own named folder
+// directly under the customer (invoices sorted by month inside), instead of
+// the year/month/kind layout used by everything else.
+const GROUP_FOR_KIND = {
+  INVOICE: "invoices",
+  AGREEMENT: "agreements",
+  LETTER: "letters",
+};
+
+const GROUP_LABELS = {
+  invoices: "Invoices",
+  agreements: "Payment agreements",
+  letters: "Letters",
+};
+
+function groupForKind(kind) {
+  return GROUP_FOR_KIND[kind] || null;
+}
+
+// Folder a document of this kind is filed into:
+//   customers/<CODE>/invoices/<YYYY-MM>       (group kinds)
+//   customers/<CODE>/<YYYY>/<YYYY-MM>/<KIND>  (everything else)
+//   exports/<YYYY>/<YYYY-MM>                 (no customer)
+function customerFolderPath({ customer, kind, date } = {}) {
+  const day = String(date || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const year = day.slice(0, 4);
+  const month = day.slice(0, 7);
+  const group = groupForKind(kind);
+
+  if (customer && customer.code) {
+    if (group) {
+      return sanitizeFolder(`customers/${customer.code}/${group}/${month}`);
+    }
+    return sanitizeFolder(
+      `customers/${customer.code}/${year}/${month}/${kind || "general"}`,
+    );
+  }
+  return sanitizeFolder(`exports/${year}/${month}`);
+}
+
 // Extracts the segments of a stored path that identify a customer.
 function splitFolderPath(folderPath = "") {
   const parts = sanitizeFolder(folderPath).split("/").filter(Boolean);
@@ -64,4 +104,12 @@ function extensionFor(fileName = "", mimeType = "") {
   return map[mimeType] || "bin";
 }
 
-module.exports = { sanitizeFolder, buildDocumentPath, splitFolderPath, extensionFor };
+module.exports = {
+  sanitizeFolder,
+  buildDocumentPath,
+  splitFolderPath,
+  extensionFor,
+  groupForKind,
+  customerFolderPath,
+  GROUP_LABELS,
+};

@@ -21,3 +21,7 @@ Thumbs.db
 # Logs
 logs/
 *.log
+
+# Uploaded files (keep only the placeholder)
+backend/uploads/*
+!backend/uploads/.gitkeep
