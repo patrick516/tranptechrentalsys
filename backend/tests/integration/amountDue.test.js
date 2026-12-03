@@ -112,7 +112,9 @@ describe("Amount-due endpoints", () => {
     });
     expect(res.body.data.total).toBe(50000);
     expect(res.body.data.message).toContain("MK 50,000");
-    expect(res.body.data.emailBody).toContain("TOTAL DUE:              MK 50,000");
+    expect(res.body.data.emailBody).toContain(
+      "TOTAL WITH BROKEN CHAIRS: MK 50,000",
+    );
   });
 
   it("keeps the total unchanged when the client replaces the chairs", async () => {
@@ -166,6 +168,8 @@ describe("Amount-due endpoints", () => {
     expect(res.body.data.waLink).toContain(
       encodeURIComponent("Please settle MK 50,000 for the chairs."),
     );
-    expect(res.body.data.emailBody).toContain("TOTAL DUE:              MK 50,000");
+    expect(res.body.data.emailBody).toContain(
+      "TOTAL WITH BROKEN CHAIRS: MK 50,000",
+    );
   });
 });

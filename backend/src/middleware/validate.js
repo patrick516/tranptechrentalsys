@@ -25,7 +25,14 @@ function stripDangerousKeys(value) {
 function sanitizeRequest(req, _res, next) {
   try {
     if (req.body) req.body = stripDangerousKeys(req.body);
-    if (req.query) req.query = stripDangerousKeys(req.query);
+    // Meta's verification handshake sends hub.mode / hub.verify_token /
+    // hub.challenge as dotted query keys. They are only compared as plain
+    // strings in the webhook route and never reach Mongo, so the query guard
+    // must not reject them (the body is still stripped as usual).
+    const isWhatsAppWebhook = req.path === "/api/v1/webhooks/whatsapp";
+    if (req.query && !isWhatsAppWebhook) {
+      req.query = stripDangerousKeys(req.query);
+    }
     if (req.params) req.params = stripDangerousKeys(req.params);
     next();
   } catch (err) {

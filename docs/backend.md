@@ -197,9 +197,17 @@ TextBee webhook  POST /webhooks/textbee
 - `WHATSAPP_MODE=auto` sends through the Cloud API; `link`/`off` only record the
   message. Placeholder credentials count as "not configured", so nothing is attempted
   until real keys are in `.env`.
-- **Inbound WhatsApp**: `GET /webhooks/whatsapp` is the Meta verify handshake, `POST
-  /webhooks/whatsapp` validates the `WHATSAPP_APP_SECRET` signature and records
-  delivery status updates.
+- **Inbound WhatsApp**: `GET /webhooks/whatsapp` is the Meta verify handshake
+  (echoes the challenge as `text/plain`, 403 on a wrong or missing token), `POST
+  /webhooks/whatsapp` validates the `WHATSAPP_APP_SECRET` signature (401 without
+  a valid `X-Hub-Signature-256`), answers `200` immediately and applies the
+  payload asynchronously: delivery statuses move the outbound row, inbound
+  messages are stored once — deduped on Meta's message id via the unique
+  partial `webhookIdempotencyKey` index, matched to a customer by phone — and
+  answered with a short auto-reply while the Cloud API is configured. Text,
+  button, interactive button/list replies, image captions, documents,
+  locations, audio/video/stickers, reactions and unknown types are all parsed
+  without crashing (media without a caption is stored as `[image]` etc.).
 - **SMS** goes through TextBee (`POST https://api.textbee.dev/api/v1/gateway/send-sms`,
   header `x-api-key`). `SMS_MODE=live|log` (log records without sending), daily cap from
   `Settings.smsDailyCap`, network routing by `Settings.phonePrefixes` (`+26599…`
@@ -208,6 +216,9 @@ TextBee webhook  POST /webhooks/textbee
   (`SMS_QUIET_START`/`SMS_QUIET_END`); queued messages simply wait.
 - **Deduping**: every webhook delivery carries an `idempotencyKey`, stored on the
   message under a unique partial index, so a TextBee retry is processed once.
+  Inbound WhatsApp messages use Meta's `wamid…` message id as that same key —
+  a redelivered webhook neither stores a second row nor sends a second
+  auto-reply.
 
 ## 9. Files and Cloudinary
 

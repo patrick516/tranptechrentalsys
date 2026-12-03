@@ -167,6 +167,52 @@ async function sendDocumentBuffer(toPhone, { buffer, mimeType = "application/pdf
 }
 
 // Delivery/read status and inbound replies, used by the webhook.
+// Every inbound type is mapped to something displayable — media without a
+// caption becomes a "[type]" placeholder and truly unknown payloads become
+// "[unsupported message]", so nothing crashes and nothing is dropped.
+function inboundBody(msg) {
+  if (msg.text?.body) return { kind: msg.type || "text", body: msg.text.body };
+  if (msg.button?.text) return { kind: "button", body: msg.button.text };
+  if (msg.interactive?.button_reply?.title) {
+    return { kind: "interactive", body: msg.interactive.button_reply.title };
+  }
+  if (msg.interactive?.list_reply?.title) {
+    return { kind: "interactive", body: msg.interactive.list_reply.title };
+  }
+  if (msg.image) return { kind: "image", body: msg.image.caption || "[image]" };
+  if (msg.document) {
+    const name = msg.document.filename ? `: ${msg.document.filename}` : "";
+    return {
+      kind: "document",
+      body: msg.document.caption || `[document${name}]`,
+    };
+  }
+  if (msg.location) {
+    const loc = msg.location;
+    return {
+      kind: "location",
+      body: [loc.name, loc.address].filter(Boolean).join(", ") || "[location]",
+    };
+  }
+  if (msg.audio) return { kind: "audio", body: "[audio]" };
+  if (msg.video) return { kind: "video", body: msg.video.caption || "[video]" };
+  if (msg.sticker) return { kind: "sticker", body: "[sticker]" };
+  if (msg.reaction) {
+    return {
+      kind: "reaction",
+      body: msg.reaction.emoji
+        ? `[reaction: ${msg.reaction.emoji}]`
+        : "[reaction]",
+    };
+  }
+  if (msg.contacts) return { kind: "contacts", body: "[contact card]" };
+  if (msg.system) return { kind: "system", body: "[system event]" };
+  return {
+    kind: msg.type || "unknown",
+    body: `[${msg.type || "unsupported message"}]`,
+  };
+}
+
 function parseStatusWebhook(body = {}) {
   const updates = [];
   for (const entry of body.entry || []) {
@@ -181,15 +227,13 @@ function parseStatusWebhook(body = {}) {
         });
       }
       for (const msg of value.messages || []) {
+        const { kind, body: text } = inboundBody(msg);
         updates.push({
           type: "INBOUND",
+          kind,
           providerMessageId: msg.id,
           from: msg.from,
-          body:
-            msg.text?.body ||
-            msg.button?.text ||
-            msg.interactive?.button_reply?.title ||
-            "",
+          body: text,
           timestamp: msg.timestamp ? Number(msg.timestamp) : null,
         });
       }
