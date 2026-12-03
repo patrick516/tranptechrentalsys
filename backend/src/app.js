@@ -10,6 +10,7 @@ const { requireAuth } = require("./middleware/auth");
 const { requireRoles } = require("./middleware/roles");
 const { notFoundHandler, errorHandler } = require("./middleware/errors");
 const apiRoutes = require("./routes");
+const pagesRouter = require("./routes/pages");
 
 function createApp({
   enableTestRoutes = process.env.NODE_ENV === "test",
@@ -58,6 +59,9 @@ function createApp({
     }),
   );
   app.use(cookieParser());
+
+  // Public pages (privacy/terms/data-deletion): no auth, outside API validation
+  app.use(pagesRouter);
 
   // Prevent NoSQL operator injection
   app.use(sanitizeRequest);
