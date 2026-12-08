@@ -98,6 +98,8 @@ async function getAmountDue(customerId, brokenInput) {
     credits,
     payments: paymentsTotal,
     businessName,
+    paymentMethods: settings?.paymentMethods,
+    paymentNote: settings?.paymentNote,
   });
 
   return {
@@ -124,6 +126,8 @@ async function getAmountDue(customerId, brokenInput) {
       venue: b.venue || "",
     })),
     businessName,
+    paymentMethods: settings?.paymentMethods || undefined,
+    paymentNote: settings?.paymentNote ?? undefined,
     phone,
     waLink: amountDueWaLink(phone, texts.message),
     ...texts,

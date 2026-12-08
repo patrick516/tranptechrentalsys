@@ -21,6 +21,40 @@ const settingsSchema = new mongoose.Schema(
       AIRTEL: { type: [String], default: ["+26599"] },
       TNM: { type: [String], default: ["+26588"] },
     },
+    // Payment details printed on statements, invoices and share texts.
+    // Empty numbers still show the method name; an empty paymentNote hides
+    // the "payment is required before chair pickup." sentence everywhere.
+    paymentMethods: {
+      airtelMoney: {
+        enabled: { type: Boolean, default: true },
+        number: { type: String, default: "", trim: true },
+        accountName: { type: String, default: "", trim: true },
+      },
+      mpamba: {
+        enabled: { type: Boolean, default: true },
+        number: { type: String, default: "", trim: true },
+        accountName: { type: String, default: "", trim: true },
+      },
+      cash: {
+        enabled: { type: Boolean, default: true },
+      },
+      // Two or more banks are allowed — each entry is one bank account.
+      banks: {
+        type: [
+          {
+            bankName: { type: String, default: "", trim: true },
+            accountName: { type: String, default: "", trim: true },
+            accountNumber: { type: String, default: "", trim: true },
+          },
+        ],
+        default: [],
+      },
+    },
+    paymentNote: {
+      type: String,
+      default: "payment is required before chair pickup.",
+      trim: true,
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

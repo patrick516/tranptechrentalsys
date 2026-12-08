@@ -9,7 +9,12 @@
 const PDFDocument = require("pdfkit");
 const { loadLogo, rule, mk } = require("./invoicePdf");
 const { toBusinessDate, diffBusinessDays } = require("../../utils/dates");
-const { PAYMENT_METHODS, BUSINESS_DEFAULT } = require("../shareTexts");
+const {
+  BUSINESS_DEFAULT,
+  getPaymentMethodsLabel,
+  getPaymentDetailLines,
+  getPaymentNote,
+} = require("../shareTexts");
 
 const NAVY = "#0F172A";
 const BLUE = "#005098";
@@ -33,6 +38,55 @@ function signed(value) {
   if (n === 0) return "–";
   // ASCII hyphen: the WinAnsi fonts cannot draw U+2212.
   return n < 0 ? `- ${mk(Math.abs(n))}` : mk(n);
+}
+
+/**
+ * "Settle by …" block: method label, one detail line per enabled method /
+ * bank (numbers and account names from Settings), then the editable
+ * pickup-payment note (hidden when settings cleared it). Renders nothing
+ * beyond the fixed footer so a long bank list can never collide with it.
+ *
+ * @returns {number} the y after the block
+ */
+function drawSettleBlock(doc, { left, width, y, footerY, outstanding, paymentMethods, paymentNote }) {
+  if (!outstanding) {
+    doc
+      .font(FONT)
+      .fontSize(9)
+      .fillColor(SLATE)
+      .text("Nothing outstanding — this customer is fully settled.", left, y, {
+        width,
+        lineBreak: false,
+        ellipsis: true,
+      });
+    return y + 16;
+  }
+  const label = getPaymentMethodsLabel(paymentMethods);
+  const note = getPaymentNote(paymentNote);
+  const lines = [
+    { text: `Settle by ${label}`, font: FONT, size: 9, color: SLATE },
+    ...getPaymentDetailLines(paymentMethods).map((text) => ({
+      text,
+      font: FONT,
+      size: 8.5,
+      color: MUTED,
+    })),
+    ...(note ? [{ text: note, font: FONT, size: 9, color: SLATE }] : []),
+  ];
+  for (const line of lines) {
+    doc.font(line.font).fontSize(line.size);
+    const lh = doc.currentLineHeight(true);
+    // Stop before the fixed footer rule (page.height - 70), keeping two
+    // line-heights of headroom so a wrapped label can never touch it.
+    if (y + lh * 2 > footerY - 6) break;
+    doc
+      .fillColor(line.color)
+      .text(line.text, left, y, { width, lineBreak: false, ellipsis: true });
+    // doc.y advances per rendered line — a label that wraps to two lines
+    // pushes the next detail line down with it instead of overlapping.
+    y = doc.y + 4;
+  }
+  return y;
 }
 
 /**
@@ -350,18 +404,15 @@ async function generateAmountDuePdfBuffer(s) {
           { width, lineBreak: false, ellipsis: true },
         );
       y += 15;
-      doc
-        .font(FONT)
-        .fontSize(9)
-        .fillColor(SLATE)
-        .text(
-          s.total > 0
-            ? `Settle by ${PAYMENT_METHODS} — payment is required before chair pickup.`
-            : "Nothing outstanding — this customer is fully settled.",
-          left,
-          y,
-          { width, lineBreak: false, ellipsis: true },
-        );
+      drawSettleBlock(doc, {
+        left,
+        width,
+        y,
+        footerY: doc.page.height - 70,
+        outstanding: s.total > 0,
+        paymentMethods: s.paymentMethods,
+        paymentNote: s.paymentNote,
+      });
     } else {
       // Original single-figure layout (no broken chairs, or client replaces them).
       const headline = broken ? "TOTAL DUE" : "AMOUNT DUE";
@@ -395,18 +446,15 @@ async function generateAmountDuePdfBuffer(s) {
           );
         y += 15;
       }
-      doc
-        .font(FONT)
-        .fontSize(9)
-        .fillColor(SLATE)
-        .text(
-          headlineValue > 0
-            ? `Settle by ${PAYMENT_METHODS} — payment is required before chair pickup.`
-            : "Nothing outstanding — this customer is fully settled.",
-          left,
-          y,
-          { width, lineBreak: false, ellipsis: true },
-        );
+      drawSettleBlock(doc, {
+        left,
+        width,
+        y,
+        footerY: doc.page.height - 70,
+        outstanding: headlineValue > 0,
+        paymentMethods: s.paymentMethods,
+        paymentNote: s.paymentNote,
+      });
     }
     // ---- Footer ----------------------------------------------------------
     const footerY = doc.page.height - 70;

@@ -6,7 +6,12 @@ import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
 const { normalizeBroken } = require("../../src/services/amountDue");
-const { buildAmountDueShareTexts } = require("../../src/services/shareTexts");
+const {
+  buildAmountDueShareTexts,
+  getPaymentMethodsLabel,
+  getPaymentDetailLines,
+  getPaymentNote,
+} = require("../../src/services/shareTexts");
 const {
   generateAmountDuePdfBuffer,
 } = require("../../src/services/exports/amountDuePdf");
@@ -121,6 +126,92 @@ describe("buildAmountDueShareTexts", () => {
     );
     expect(texts.emailBody).toContain("replaced by the client — not charged");
     expect(texts.emailBody).toContain("TOTAL DUE:              MK 38,000");
+  });
+});
+
+describe("payment helpers from settings", () => {
+  const settings = {
+    airtelMoney: { enabled: true, number: "0991 234 567", accountName: "TranpTech" },
+    mpamba: { enabled: true, number: "0881 234 567", accountName: "" },
+    cash: { enabled: true },
+    banks: [
+      { bankName: "NBS Bank", accountNumber: "1004567890", accountName: "TranpTech" },
+      { bankName: "Standard Bank", accountNumber: "9100123456", accountName: "TranpTech" },
+    ],
+  };
+
+  it("labels methods with numbers and every bank", () => {
+    const label = getPaymentMethodsLabel(settings);
+    expect(label).toContain("Airtel Money 0991 234 567");
+    expect(label).toContain("Mpamba 0881 234 567");
+    expect(label).toContain("Cash");
+    expect(label).toContain("Bank transfer: NBS Bank 1004567890, Standard Bank 9100123456");
+  });
+
+  it("falls back to method names only when no settings are given", () => {
+    // No banks configured yet → bank transfer is not advertised.
+    expect(getPaymentMethodsLabel(undefined)).toBe("Airtel Money · Mpamba · Cash");
+  });
+
+  it("skips disabled methods", () => {
+    const label = getPaymentMethodsLabel({
+      ...settings,
+      mpamba: { ...settings.mpamba, enabled: false },
+      cash: { enabled: false },
+      banks: [],
+    });
+    expect(label).toContain("Airtel Money");
+    expect(label).not.toContain("Mpamba");
+    expect(label).not.toContain("Cash");
+    expect(label).not.toContain("Bank transfer");
+  });
+
+  it("emits one detail line per method and bank", () => {
+    const lines = getPaymentDetailLines(settings);
+    expect(lines).toEqual([
+      "Airtel Money: 0991 234 567 — TranpTech",
+      "Mpamba: 0881 234 567",
+      "Cash",
+      "NBS Bank: 1004567890 — TranpTech",
+      "Standard Bank: 9100123456 — TranpTech",
+    ]);
+  });
+
+  it("keeps the default note, honours a custom one and hides an empty one", () => {
+    expect(getPaymentNote(undefined)).toBe("payment is required before chair pickup.");
+    expect(getPaymentNote(" pay before collection ")).toBe(
+      "pay before collection.",
+    );
+    expect(getPaymentNote("")).toBe("");
+  });
+
+  it("drops the pickup note from share texts when settings cleared it", () => {
+    const texts = buildAmountDueShareTexts({
+      customer,
+      amountDue: 38000,
+      asOf: "2026-12-02",
+      charges: 38000,
+      paymentMethods: settings,
+      paymentNote: "",
+    });
+    expect(texts.message).toContain("Kindly settle by Airtel Money 0991 234 567");
+    expect(texts.message).not.toContain("payment is required before chair pickup");
+    expect(texts.emailBody).not.toContain("payment is required before chair pickup");
+  });
+
+  it("carries the note and numbers through the default share texts", () => {
+    const texts = buildAmountDueShareTexts({
+      customer,
+      amountDue: 38000,
+      asOf: "2026-12-02",
+      charges: 38000,
+      paymentMethods: settings,
+    });
+    expect(texts.message).toContain(
+      "Kindly settle by Airtel Money 0991 234 567",
+    );
+    expect(texts.message).toContain("payment is required before chair pickup");
+    expect(texts.emailBody).toContain("Pay by Airtel Money 0991 234 567");
   });
 });
 

@@ -1,6 +1,6 @@
 // Settings: shown as a read-only table; an edit icon unlocks the form to save.
 import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, AlertCircle, Pencil } from "lucide-react";
+import { CheckCircle2, AlertCircle, Pencil, Plus, X } from "lucide-react";
 import { apiRequest } from "../../api/client";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
@@ -11,6 +11,25 @@ import { Label } from "@/components/ui/label";
 import SelectField from "../../components/forms/SelectField";
 import { formatMK } from "../../lib/format";
 
+interface MoneyMethod {
+  enabled: boolean;
+  number: string;
+  accountName: string;
+}
+
+interface BankRow {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+}
+
+interface PaymentMethods {
+  airtelMoney: MoneyMethod;
+  mpamba: MoneyMethod;
+  cash: { enabled: boolean };
+  banks: BankRow[];
+}
+
 interface SettingsData {
   businessName: string;
   ratePerChairPerDay: number;
@@ -18,7 +37,11 @@ interface SettingsData {
   graceDays: number;
   smsDailyCap: number;
   smsMode: "live" | "log";
+  paymentMethods: PaymentMethods;
+  paymentNote: string;
 }
+
+const DEFAULT_MONEY: MoneyMethod = { enabled: true, number: "", accountName: "" };
 
 const DEFAULTS: SettingsData = {
   businessName: "TranpTech Chair Rentals",
@@ -27,12 +50,41 @@ const DEFAULTS: SettingsData = {
   graceDays: 0,
   smsDailyCap: 100,
   smsMode: "log",
+  paymentMethods: {
+    airtelMoney: { ...DEFAULT_MONEY },
+    mpamba: { ...DEFAULT_MONEY },
+    cash: { enabled: true },
+    banks: [],
+  },
+  paymentNote: "payment is required before chair pickup.",
 };
 
 const SMS_MODE_LABEL: Record<SettingsData["smsMode"], string> = {
   live: "live — send for real",
   log: "log — record only, do not send",
 };
+
+function methodValue(m: MoneyMethod): string {
+  if (!m.enabled) return "Disabled";
+  const detail = [m.number, m.accountName].filter(Boolean).join(" — ");
+  return detail || "Enabled — no number yet";
+}
+
+function mergeSettings(raw: Partial<SettingsData>): SettingsData {
+  const pm = (raw.paymentMethods || {}) as Partial<PaymentMethods>;
+  return {
+    ...DEFAULTS,
+    ...raw,
+    paymentMethods: {
+      airtelMoney: { ...DEFAULT_MONEY, ...(pm.airtelMoney || {}) },
+      mpamba: { ...DEFAULT_MONEY, ...(pm.mpamba || {}) },
+      cash: { ...DEFAULTS.paymentMethods.cash, ...(pm.cash || {}) },
+      banks: pm.banks || [],
+    },
+    paymentNote:
+      raw.paymentNote !== undefined ? raw.paymentNote : DEFAULTS.paymentNote,
+  };
+}
 
 interface SettingRow {
   key: string;
@@ -42,8 +94,49 @@ interface SettingRow {
 }
 
 function toRows(s: SettingsData): SettingRow[] {
+  const pm = s.paymentMethods;
+  const banks = pm.banks.filter(
+    (b) => b.bankName.trim() || b.accountNumber.trim(),
+  );
   return [
     { key: "businessName", group: "Business", label: "Business name", value: s.businessName },
+    {
+      key: "airtel",
+      group: "Payments",
+      label: "Airtel Money",
+      value: methodValue(pm.airtelMoney),
+    },
+    {
+      key: "mpamba",
+      group: "Payments",
+      label: "Mpamba",
+      value: methodValue(pm.mpamba),
+    },
+    {
+      key: "cash",
+      group: "Payments",
+      label: "Cash",
+      value: pm.cash.enabled ? "Accepted" : "Not accepted",
+    },
+    {
+      key: "banks",
+      group: "Payments",
+      label: "Bank accounts",
+      value:
+        banks.length > 0
+          ? banks
+              .map((b) =>
+                [b.bankName, b.accountNumber].filter(Boolean).join(" "),
+              )
+              .join("  ·  ")
+          : "None",
+    },
+    {
+      key: "paymentNote",
+      group: "Payments",
+      label: "Pickup-payment note",
+      value: s.paymentNote.trim() || "Hidden",
+    },
     {
       key: "rate",
       group: "Pricing",
@@ -80,7 +173,7 @@ export default function SettingsPage() {
     apiRequest<{ data: Partial<SettingsData> }>("/settings")
       .then((res) => {
         if (res.data) {
-          const next = { ...DEFAULTS, ...res.data };
+          const next = mergeSettings(res.data);
           setSaved(next);
           setForm(next);
         }
@@ -102,19 +195,90 @@ export default function SettingsPage() {
     setEditing(false);
   }
 
+  function setMoney(key: "airtelMoney" | "mpamba", patch: Partial<MoneyMethod>) {
+    setForm((f) => ({
+      ...f,
+      paymentMethods: {
+        ...f.paymentMethods,
+        [key]: { ...f.paymentMethods[key], ...patch },
+      },
+    }));
+  }
+
+  function setCash(enabled: boolean) {
+    setForm((f) => ({
+      ...f,
+      paymentMethods: { ...f.paymentMethods, cash: { enabled } },
+    }));
+  }
+
+  function updateBank(index: number, patch: Partial<BankRow>) {
+    setForm((f) => ({
+      ...f,
+      paymentMethods: {
+        ...f.paymentMethods,
+        banks: f.paymentMethods.banks.map((b, i) =>
+          i === index ? { ...b, ...patch } : b,
+        ),
+      },
+    }));
+  }
+
+  function addBank() {
+    setForm((f) => ({
+      ...f,
+      paymentMethods: {
+        ...f.paymentMethods,
+        banks: [
+          ...f.paymentMethods.banks,
+          { bankName: "", accountName: "", accountNumber: "" },
+        ],
+      },
+    }));
+  }
+
+  function removeBank(index: number) {
+    setForm((f) => ({
+      ...f,
+      paymentMethods: {
+        ...f.paymentMethods,
+        banks: f.paymentMethods.banks.filter((_, i) => i !== index),
+      },
+    }));
+  }
+
   async function handleSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
     setFeedback("");
     setError("");
     try {
-      const payload = {
+      const cleanMoney = (m: MoneyMethod): MoneyMethod => ({
+        enabled: m.enabled,
+        number: m.number.trim(),
+        accountName: m.accountName.trim(),
+      });
+      const payload: SettingsData = {
+        ...form,
         businessName: form.businessName,
         ratePerChairPerDay: Number(form.ratePerChairPerDay),
         lateFeePerDay: Number(form.lateFeePerDay),
         graceDays: Number(form.graceDays),
         smsDailyCap: Number(form.smsDailyCap),
         smsMode: form.smsMode,
+        paymentMethods: {
+          airtelMoney: cleanMoney(form.paymentMethods.airtelMoney),
+          mpamba: cleanMoney(form.paymentMethods.mpamba),
+          cash: { enabled: form.paymentMethods.cash.enabled },
+          banks: form.paymentMethods.banks
+            .map((b) => ({
+              bankName: b.bankName.trim(),
+              accountName: b.accountName.trim(),
+              accountNumber: b.accountNumber.trim(),
+            }))
+            .filter((b) => b.bankName || b.accountNumber),
+        },
+        paymentNote: form.paymentNote.trim(),
       };
       await apiRequest("/settings", { method: "PUT", body: payload });
       setSaved(payload);
@@ -142,7 +306,7 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <Topbar title="Settings" subtitle="Rates, late fees, grace days and messaging limits" />
+      <Topbar title="Settings" subtitle="Business, payments, rates and messaging limits" />
 
       <div className="max-w-3xl space-y-6">
         {feedback && !editing && (
@@ -192,6 +356,184 @@ export default function SettingsPage() {
                     disabled={saving}
                     onChange={(e) => setForm({ ...form, businessName: e.target.value })}
                   />
+                </div>
+              </div>
+            </Panel>
+
+            <Panel
+              title="Payments"
+              action="Printed on statements, invoices and share texts"
+            >
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-brand-navy dark:text-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.airtelMoney.enabled}
+                        disabled={saving}
+                        onChange={(e) => setMoney("airtelMoney", { enabled: e.target.checked })}
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600"
+                      />
+                      Airtel Money
+                    </label>
+                    <div className="space-y-2">
+                      <Label htmlFor="airtel-number">Number</Label>
+                      <Input
+                        id="airtel-number"
+                        value={form.paymentMethods.airtelMoney.number}
+                        placeholder="e.g. 0991 234 567"
+                        disabled={saving || !form.paymentMethods.airtelMoney.enabled}
+                        onChange={(e) => setMoney("airtelMoney", { number: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="airtel-name">Account name</Label>
+                      <Input
+                        id="airtel-name"
+                        value={form.paymentMethods.airtelMoney.accountName}
+                        placeholder="e.g. TranpTech Chair Rentals"
+                        disabled={saving || !form.paymentMethods.airtelMoney.enabled}
+                        onChange={(e) => setMoney("airtelMoney", { accountName: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-brand-navy dark:text-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.mpamba.enabled}
+                        disabled={saving}
+                        onChange={(e) => setMoney("mpamba", { enabled: e.target.checked })}
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600"
+                      />
+                      Mpamba
+                    </label>
+                    <div className="space-y-2">
+                      <Label htmlFor="mpamba-number">Number</Label>
+                      <Input
+                        id="mpamba-number"
+                        value={form.paymentMethods.mpamba.number}
+                        placeholder="e.g. 0881 234 567"
+                        disabled={saving || !form.paymentMethods.mpamba.enabled}
+                        onChange={(e) => setMoney("mpamba", { number: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="mpamba-name">Account name</Label>
+                      <Input
+                        id="mpamba-name"
+                        value={form.paymentMethods.mpamba.accountName}
+                        placeholder="e.g. TranpTech Chair Rentals"
+                        disabled={saving || !form.paymentMethods.mpamba.enabled}
+                        onChange={(e) => setMoney("mpamba", { accountName: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-brand-navy dark:text-slate-100">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.cash.enabled}
+                        disabled={saving}
+                        onChange={(e) => setCash(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 dark:border-slate-600"
+                      />
+                      Cash
+                    </label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Listed as an accepted method when checked.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="payment-note">Pickup-payment note</Label>
+                    <Input
+                      id="payment-note"
+                      value={form.paymentNote}
+                      placeholder="payment is required before chair pickup."
+                      disabled={saving}
+                      onChange={(e) => setForm({ ...form, paymentNote: e.target.value })}
+                    />
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Shown on statements and invoices while money is outstanding.
+                      Clear the field to hide it (e.g. chairs already collected).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Label>Bank accounts</Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={addBank}
+                      disabled={saving}
+                    >
+                      <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                      Add bank
+                    </Button>
+                  </div>
+                  {form.paymentMethods.banks.length === 0 && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No banks yet — bank transfer will not be listed on documents.
+                    </p>
+                  )}
+                  {form.paymentMethods.banks.map((bank, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700 sm:grid-cols-[1fr_1fr_1fr_auto]"
+                    >
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`bank-name-${i}`}>Bank name</Label>
+                        <Input
+                          id={`bank-name-${i}`}
+                          value={bank.bankName}
+                          placeholder="e.g. NBS Bank"
+                          disabled={saving}
+                          onChange={(e) => updateBank(i, { bankName: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`bank-number-${i}`}>Account number</Label>
+                        <Input
+                          id={`bank-number-${i}`}
+                          value={bank.accountNumber}
+                          placeholder="e.g. 1004567890"
+                          disabled={saving}
+                          onChange={(e) => updateBank(i, { accountNumber: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor={`bank-accname-${i}`}>Account name</Label>
+                        <Input
+                          id={`bank-accname-${i}`}
+                          value={bank.accountName}
+                          placeholder="e.g. TranpTech Chair Rentals"
+                          disabled={saving}
+                          onChange={(e) => updateBank(i, { accountName: e.target.value })}
+                        />
+                      </div>
+                      <div className="flex items-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeBank(i)}
+                          disabled={saving}
+                          aria-label="Remove bank"
+                        >
+                          <X className="h-4 w-4" aria-hidden />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </Panel>

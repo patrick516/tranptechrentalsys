@@ -10,6 +10,10 @@ const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
 const { toBusinessDate, diffBusinessDays } = require("../../utils/dates");
+const {
+  getPaymentMethodsLabel,
+  getPaymentNote,
+} = require("../shareTexts");
 
 const NAVY = "#0F172A";
 const BLUE = "#005098";
@@ -117,6 +121,8 @@ function labelValue(doc, x, y, label, value, width) {
  * @param {object|null} p.booking   lean booking doc (code, startDate, endDate, qty, rate…)
  * @param {number} p.balance        customer balance AFTER this payment (charged - paid)
  * @param {string} [p.businessName]
+ * @param {object} [p.paymentMethods] Settings.paymentMethods (numbers, banks)
+ * @param {string} [p.paymentNote]     Settings.paymentNote (pickup-payment sentence)
  * @returns {Promise<Buffer>}
  */
 async function generateInvoicePdfBuffer({
@@ -126,6 +132,8 @@ async function generateInvoicePdfBuffer({
   booking = null,
   balance = 0,
   businessName = "TranpTech Chair Rentals",
+  paymentMethods = undefined,
+  paymentNote = undefined,
 }) {
   const [logo, signature] = await Promise.all([loadLogo(), loadSignature()]);
 
@@ -417,16 +425,34 @@ async function generateInvoicePdfBuffer({
     y += 26;
     rule(doc, y);
     y += 12;
+    const methodsLabel = `Payment methods: ${getPaymentMethodsLabel(paymentMethods)}   ·   whole Kwacha`;
     doc
       .font(FONT)
       .fontSize(8.5)
       .fillColor(MUTED)
-      .text(
-        "Payment methods: Airtel Money · Mpamba · Cash · Bank transfer   ·   whole Kwacha",
-        left,
-        y,
-        { width, lineBreak: false },
-      );
+      .text(methodsLabel, left, y, {
+        // One line only: height + ellipsis truncates instead of wrapping
+        // into the signature block below.
+        width,
+        height: 11,
+        ellipsis: true,
+        lineBreak: false,
+      });
+    // Full pickup-payment note on its own line while money is outstanding
+    // (cleared in Settings → Payments to hide it).
+    const pickupNote = balance > 0 ? getPaymentNote(paymentNote) : "";
+    if (pickupNote) {
+      doc
+        .font(FONT)
+        .fontSize(8.5)
+        .fillColor(MUTED)
+        .text(pickupNote, left, y + 13, {
+          width,
+          height: 11,
+          ellipsis: true,
+          lineBreak: false,
+        });
+    }
 
     // ---- Signature -------------------------------------------------------
     // Anchored well inside the bottom margin so it can never push a page.
