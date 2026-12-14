@@ -47,11 +47,13 @@ Every transition writes an `AuditLog` row with before/after values.
    `DamageAssessment`): unreturned chairs become a `BROKEN` row and damaged
    chairs a `CRACKED` row, priced at the per-chair fees supplied (or the
    Settings defaults). Staff can edit the rows afterwards — qty, unit price
-   and `PAYS`/`REPLACES` — from the Amount-due dialog
-   (`PUT /bookings/:id/damage`); every `PAYS` row is mirrored into the ledger
-   as `LOSS_FEE`/`DAMAGE_FEE` (see §4), so changing a row from 3 to 4 broken
-   chairs recalculates the statement, the balance and the PDF at once.
-   `REPLACES` rows appear on the statement but are never charged.
+   and the settlement: **client pays repair**, **client pays replacement**,
+   **client replaces** (brings chairs — never charged) or **waived** (we
+   absorb it) — from the Amount-due dialog (`PUT /bookings/:id/damage`).
+   Every paying row is mirrored into the ledger as `LOSS_FEE`/`DAMAGE_FEE`
+   (see §4), so changing a row from 3 to 4 broken chairs recalculates the
+   statement, the balance and the PDF at once. `REPLACES`/`WAIVED` rows
+   appear on the statement but are never charged.
 
 ## 4. Charges
 
@@ -61,8 +63,8 @@ Every transition writes an `AuditLog` row with before/after values.
 | `HIRE` (overstay) | daily job, when chairs are still out after `endDate` | `rate × qtyOut` for that day |
 | `HIRE` (extension) | `POST /:id/extend`, one per added day | `rate × qty` |
 | `LATE_FEE` | daily job, when principal was unpaid the previous business day | `lateFeePerDay` per day, after grace |
-| `LOSS_FEE` / `DAMAGE_FEE` | a `PAYS` damage row (from the return or edited later) is mirrored into the ledger | `qty × unitPrice` per row |
-| `DEPOSIT` / `ADJUSTMENT` | manual | any whole-Kwacha amount, negative = waiver |
+| `LOSS_FEE` / `DAMAGE_FEE` | a paying damage row (from the return or edited later) is mirrored into the ledger — `PAYS_REPLACE` → `LOSS_FEE`, `PAYS_REPAIR` → `DAMAGE_FEE` | `qty × unitPrice` per row |
+| `DEPOSIT` / `ADJUSTMENT` | manual; a **waiver** is an `ADJUSTMENT` with a negative amount (posted when staff waive a charge from the Amount-due dialog) | any whole-Kwacha amount, negative = waiver |
 
 ### Late fee
 

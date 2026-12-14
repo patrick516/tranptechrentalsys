@@ -45,15 +45,20 @@ const cancelBookingSchema = z.object({
 });
 
 // One row of the damage assessment: broken/lost chairs carry a replacement
-// price, cracked chairs a repair cost; REPLACES rows are shown but never
-// charged. `_id` is echoed back by the portal so an edit updates the same
-// row (and its ledger entry) instead of creating a new one.
+// price, cracked chairs a repair cost; the settlement says who pays —
+// PAYS_REPAIR (client pays the repair), PAYS_REPLACE (client pays the
+// replacement), REPLACES (client brings chairs, never charged) or WAIVED
+// (we absorb it). PAYS is the legacy value and still accepted. `_id` is
+// echoed back by the portal so an edit updates the same row (and its ledger
+// entry) instead of creating a new one.
 const damageItemSchema = z.object({
   _id: z.string().trim().max(40).optional(),
   kind: z.enum(["BROKEN", "CRACKED", "LOST"]),
   qty: z.number().int().min(1).max(10000),
   unitPrice: z.number().int().min(0).max(100000000),
-  settlement: z.enum(["PAYS", "REPLACES"]).optional().default("PAYS"),
+  settlement: z
+    .enum(["PAYS_REPAIR", "PAYS_REPLACE", "REPLACES", "WAIVED", "PAYS"])
+    .optional(),
   note: z.string().trim().max(300).optional().default(""),
 });
 

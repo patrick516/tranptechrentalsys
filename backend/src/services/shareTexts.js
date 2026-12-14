@@ -170,23 +170,31 @@ function buildAmountDueShareTexts({
     .map((l) => `${damageItemLabel(l)} (${mk(l.charge)})`)
     .join(" and ");
   const replaceQty = damage?.replaceQty || 0;
+  const waivedQty = damage?.waivedQty || 0;
+  // Free rows the client still needs to know about, in plain words.
+  const freeNotes = [];
+  if (replaceQty > 0) {
+    freeNotes.push(
+      `${replaceQty} broken chair${replaceQty === 1 ? "" : "s"} to be replaced by you — not charged`,
+    );
+  }
+  if (waivedQty > 0) {
+    freeNotes.push(
+      `${waivedQty} chair${waivedQty === 1 ? "" : "s"} waived by us — not charged`,
+    );
+  }
 
   let message;
   if (damage && damage.charge > 0) {
     message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand} — this includes ${mk(
       damage.charge,
-    )} for ${chargePhrase}. ${paidPhrase}${settle} Thank you — ${businessName}.`;
-    if (replaceQty > 0) {
-      message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand} — this includes ${mk(
-        damage.charge,
-      )} for ${chargePhrase}; ${replaceQty} chair${
-        replaceQty === 1 ? "" : "s"
-      } will be replaced by you (not charged). ${paidPhrase}${settle} Thank you — ${businessName}.`;
-    }
-  } else if (damage && damage.rowCount > 0) {
-    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand}. Note: ${replaceQty} broken chair${
-      replaceQty === 1 ? "" : "s"
-    } to be replaced by you — not charged. ${paidPhrase}${settle} Thank you — ${businessName}.`;
+    )} for ${chargePhrase}${
+      freeNotes.length > 0 ? `; ${freeNotes.join("; ")}` : ""
+    }. ${paidPhrase}${settle} Thank you — ${businessName}.`;
+  } else if (damage && damage.rowCount > 0 && freeNotes.length > 0) {
+    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand}. Note: ${freeNotes.join(
+      "; ",
+    )}. ${paidPhrase}${settle} Thank you — ${businessName}.`;
   } else {
     message = `Hello ${name}${code}, your amount due as of ${asOf} is ${due}.${paidPhrase ? ` ${paidPhrase.trim()}` : ""} ${settle} Thank you — ${businessName}.`;
   }
@@ -199,8 +207,14 @@ function buildAmountDueShareTexts({
     const chargePart =
       l.charge > 0
         ? `${mk(l.charge)}  (${l.qty} × ${mk(l.unitPrice)})`
-        : "replaced by the client — not charged";
-    const repair = l.kind === "CRACKED" ? " (repair)" : "";
+        : l.settlement === "WAIVED"
+          ? "waived — we absorb the cost (not charged)"
+          : "replaced by the client — not charged";
+    const repair =
+      l.settlement === "PAYS_REPAIR" ||
+      (l.settlement === "PAYS" && l.kind === "CRACKED")
+        ? " (repair)"
+        : "";
     const where = l.bookingCode ? `  [${l.bookingCode}]` : "";
     return `  ${damageItemLabel(l)}${repair}: ${chargePart}${where}`;
   });

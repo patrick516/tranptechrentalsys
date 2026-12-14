@@ -1,17 +1,19 @@
 // Damage & repairs: the persisted per-booking assessment that drives the
 // amount-due statement. Staff enter how many chairs are broken / cracked /
-// lost, the replacement price or repair cost per chair and whether the client
-// PAYS or REPLACES them; saving mirrors every chargeable row into the ledger
-// under an idempotent DAMAGE:<assessment>:<item> key, so:
+// lost, the repair cost or replacement price per chair, and how each row
+// settles: the client pays the repair (PAYS_REPAIR), pays the replacement
+// (PAYS_REPLACE), replaces the chairs himself (REPLACES), or we waive the
+// charge (WAIVED). Saving mirrors every chargeable row into the ledger under
+// an idempotent DAMAGE:<assessment>:<item> key, so:
 //
 //   • editing a row updates its ledger entry → every balance (payments page,
 //     statement, reports) recalculates at once;
 //   • deleting a row voids its entry — nothing is ever lost, just voided;
 //   • re-saving the same rows never duplicates a charge.
 //
-// The booking return flow seeds rows here too (lost → LOST, damaged → CRACKED)
-// so a return immediately shows up on the statement, even before a price is
-// typed in.
+// The booking return flow seeds rows here too (unreturned → BROKEN at the
+// replacement price, damaged → CRACKED at the repair cost) so a return
+// immediately shows up on the statement, even before a price is typed in.
 const DamageAssessment = require("../models/DamageAssessment");
 const LedgerEntry = require("../models/LedgerEntry");
 const Booking = require("../models/Booking");
@@ -26,16 +28,38 @@ const KIND_LABELS = {
   LOST: "lost",
 };
 
+const SETTLEMENTS = ["PAYS_REPAIR", "PAYS_REPLACE", "REPLACES", "WAIVED"];
+
 const HISTORY_LIMIT = 20;
+
+/** Row settles with money owed: client pays repair or replacement (or the
+ *  legacy PAYS value written before the four-way settlement existed). */
+function isChargeableSettlement(settlement) {
+  return (
+    settlement === "PAYS_REPAIR" ||
+    settlement === "PAYS_REPLACE" ||
+    settlement === "PAYS"
+  );
+}
+
+/**
+ * Canonical settlement for a row. Valid new values pass through; the legacy
+ * PAYS (and anything unrecognised) maps by kind — cracked chairs are a
+ * repair, broken/lost chairs are a replacement.
+ */
+function normalizeSettlement(settlement, kind) {
+  if (SETTLEMENTS.includes(settlement)) return settlement;
+  return kind === "CRACKED" ? "PAYS_REPAIR" : "PAYS_REPLACE";
+}
 
 /** Line total for one damage row (whole Kwacha). */
 function lineTotal(item) {
   return Math.round(Number(item?.qty) || 0) * Math.round(Number(item?.unitPrice) || 0);
 }
 
-/** Chargeable amount: PAYS rows count, REPLACES rows are shown but free. */
+/** Chargeable amount: paying rows count, REPLACES/WAIVED rows are free. */
 function lineCharge(item) {
-  return item?.settlement === "REPLACES" ? 0 : lineTotal(item);
+  return isChargeableSettlement(item?.settlement) ? lineTotal(item) : 0;
 }
 
 /** Human label for a row: "4 broken", "2 cracked (repair)", "1 lost". */
@@ -47,8 +71,9 @@ function damageItemLabel(item) {
 
 /**
  * Defensive normalisation of raw items (query/body payloads, seeds). Drops
- * rows without a usable qty, rounds money, defaults settlement to PAYS.
- * Pure — safe to unit test.
+ * rows without a usable qty, rounds money, resolves the settlement to one of
+ * the four current values (legacy PAYS → kind-based). Pure — safe to unit
+ * test.
  *
  * @param {unknown} input array of raw rows
  * @returns {{kind: string, qty: number, unitPrice: number, settlement: string, note: string}[]}
@@ -65,7 +90,7 @@ function normalizeDamageItems(input) {
     const qty = Math.round(Number(raw.qty));
     if (!Number.isFinite(qty) || qty < 1) continue;
     const unitPrice = Math.max(0, Math.round(Number(raw.unitPrice) || 0));
-    const settlement = raw.settlement === "REPLACES" ? "REPLACES" : "PAYS";
+    const settlement = normalizeSettlement(raw.settlement, kind);
     const note = String(raw.note || "").trim().slice(0, 300);
     // Echoed ids keep the row (and its ledger entry) stable across edits;
     // anything that is not a real ObjectId starts a fresh row instead.
@@ -86,7 +111,8 @@ function normalizeDamageItems(input) {
  * @param {Record<string,string>} [codeById] bookingId → "B-0001"
  * @returns {{
  *   lines: object[], charge: number, total: number,
- *   qtyByKind: Record<string, number>, replaceQty: number, rowCount: number
+ *   qtyByKind: Record<string, number>, replaceQty: number,
+ *   waivedQty: number, rowCount: number
  * }}
  */
 function summarizeDamage(assessments, codeById = {}) {
@@ -96,6 +122,7 @@ function summarizeDamage(assessments, codeById = {}) {
   let charge = 0;
   let total = 0;
   let replaceQty = 0;
+  let waivedQty = 0;
 
   for (const a of list) {
     const bookingCode = codeById[String(a.bookingId)] || "";
@@ -107,7 +134,7 @@ function summarizeDamage(assessments, codeById = {}) {
         kind: raw.kind,
         qty: Math.round(Number(raw.qty) || 0),
         unitPrice: Math.round(Number(raw.unitPrice) || 0),
-        settlement: raw.settlement === "REPLACES" ? "REPLACES" : "PAYS",
+        settlement: normalizeSettlement(raw.settlement, raw.kind),
         note: raw.note || "",
       };
       item.amount = lineTotal(item);
@@ -118,22 +145,42 @@ function summarizeDamage(assessments, codeById = {}) {
       total += item.amount;
       qtyByKind[item.kind] = (qtyByKind[item.kind] || 0) + item.qty;
       if (item.settlement === "REPLACES") replaceQty += item.qty;
+      if (item.settlement === "WAIVED") waivedQty += item.qty;
     }
   }
 
-  return { lines, charge, total, qtyByKind, replaceQty, rowCount: lines.length };
+  return {
+    lines,
+    charge,
+    total,
+    qtyByKind,
+    replaceQty,
+    waivedQty,
+    rowCount: lines.length,
+  };
 }
 
 function describeItem(item, booking) {
   const label = damageItemLabel(item);
+  const legacyRepair = item.settlement === "PAYS" && item.kind === "CRACKED";
   const what =
-    item.kind === "CRACKED"
+    item.settlement === "PAYS_REPAIR" || legacyRepair
       ? "Repair cost"
       : item.settlement === "REPLACES"
         ? "Replacement (client replaces)"
-        : "Replacement";
+        : item.settlement === "WAIVED"
+          ? "Waived (company absorbs)"
+          : "Replacement";
   const code = booking?.code ? ` on ${booking.code}` : "";
   return `${what}: ${label} × ${item.unitPrice}${code}`;
+}
+
+/** Ledger type for a chargeable row: repairs are DAMAGE_FEE, replacements
+ *  (and legacy PAYS on broken/lost chairs) are LOSS_FEE. */
+function ledgerTypeFor(item) {
+  if (item.settlement === "PAYS_REPAIR") return "DAMAGE_FEE";
+  if (item.settlement === "PAYS_REPLACE") return "LOSS_FEE";
+  return item.kind === "CRACKED" ? "DAMAGE_FEE" : "LOSS_FEE";
 }
 
 function ledgerKeyPrefix(assessmentId) {
@@ -143,7 +190,7 @@ function ledgerKeyPrefix(assessmentId) {
 /**
  * Mirror the assessment's chargeable rows into the ledger. Idempotent: rows
  * are keyed DAMAGE:<assessmentId>:<itemId>, changed amounts are updated in
- * place, removed or REPLACES rows are voided (never deleted).
+ * place, removed / REPLACES / WAIVED rows are voided (never deleted).
  */
 async function syncAssessmentLedger({ assessment, booking, user = null, source = "MANUAL" }) {
   const prefix = ledgerKeyPrefix(assessment._id);
@@ -158,14 +205,15 @@ async function syncAssessmentLedger({ assessment, booking, user = null, source =
   for (const item of assessment.items || []) {
     const key = `${prefix}${item._id}`;
     const amount = lineCharge(item);
-    if (amount <= 0) continue; // REPLACES or free row → void below if it exists
+    if (amount <= 0) continue; // REPLACES / WAIVED row → void below if it exists
     keep.add(key);
-    const type = item.kind === "CRACKED" ? "DAMAGE_FEE" : "LOSS_FEE";
+    const type = ledgerTypeFor(item);
     const description = describeItem(item, booking);
     const found = byKey.get(key);
     if (found) {
       const changed =
         found.amount !== amount ||
+        found.type !== type ||
         found.qty !== item.qty ||
         found.unitAmount !== item.unitPrice ||
         found.description !== description ||
@@ -176,6 +224,7 @@ async function syncAssessmentLedger({ assessment, booking, user = null, source =
           {
             $set: {
               amount,
+              type,
               qty: item.qty,
               unitAmount: item.unitPrice,
               description,
@@ -204,7 +253,7 @@ async function syncAssessmentLedger({ assessment, booking, user = null, source =
     }
   }
 
-  // Rows deleted from the assessment (or switched to REPLACES): void only.
+  // Rows deleted from the assessment (or switched to REPLACES/WAIVED): void.
   for (const entry of existing) {
     if (keep.has(entry.idempotencyKey) || entry.voidedAt) continue;
     await LedgerEntry.updateOne(
@@ -212,7 +261,7 @@ async function syncAssessmentLedger({ assessment, booking, user = null, source =
       {
         $set: {
           voidedAt: new Date(),
-          voidReason: "Damage row removed or set to client-replaces",
+          voidReason: "Damage row removed, waived or set to client-replaces",
           voidedBy: user?._id || null,
         },
       },
@@ -292,10 +341,10 @@ async function saveAssessment(bookingId, itemsInput, user = null, req = null, op
 }
 
 /**
- * Seed rows from a booking return: unreturned chairs → BROKEN (replacement
- * price, the "broken chairs" the client pays for), damaged chairs → CRACKED
- * (repair cost). Existing rows of the same kind absorb the new quantity so a
- * second return never duplicates a line.
+ * Seed rows from a booking return: unreturned chairs → BROKEN at the
+ * replacement price (client pays replacement), damaged chairs → CRACKED at
+ * the repair cost (client pays repair). Existing chargeable rows of the same
+ * kind absorb the new quantity so a second return never duplicates a line.
  *
  * @returns {Promise<object|null>} the assessment (or null when nothing to seed)
  */
@@ -319,8 +368,9 @@ async function seedAssessmentFromReturn(booking, payload, user = null, req = nul
 
   const ensureRow = (kind, qty, explicitPrice, defaultPrice) => {
     const price = Number(explicitPrice) > 0 ? Number(explicitPrice) : defaultPrice;
+    const settlement = kind === "CRACKED" ? "PAYS_REPAIR" : "PAYS_REPLACE";
     const existing = (assessment.items || []).find(
-      (i) => i.kind === kind && i.settlement === "PAYS",
+      (i) => i.kind === kind && isChargeableSettlement(i.settlement),
     );
     if (existing) {
       existing.qty += qty;
@@ -331,7 +381,7 @@ async function seedAssessmentFromReturn(booking, payload, user = null, req = nul
       kind,
       qty,
       unitPrice: Math.max(0, Math.round(price)),
-      settlement: "PAYS",
+      settlement,
       note: "",
     });
   };
@@ -398,11 +448,15 @@ async function getDamageForCustomer(customerId) {
 module.exports = {
   // pure helpers (unit-tested without a database)
   KIND_LABELS,
+  SETTLEMENTS,
+  isChargeableSettlement,
+  normalizeSettlement,
   normalizeDamageItems,
   summarizeDamage,
   damageItemLabel,
   lineTotal,
   lineCharge,
+  ledgerTypeFor,
   // database flows
   saveAssessment,
   seedAssessmentFromReturn,

@@ -1,13 +1,17 @@
 // Amount-due statement dialog: a snapshot of everything a customer owes as of
 // today (charges, credits, payments received) with the generated PDF and
-// prefilled WhatsApp / email texts. Staff can edit the DAMAGE & REPAIRS rows
-// (broken / cracked / lost chairs — qty, replacement price or repair cost,
-// pay vs replace) right here: saving updates the ledger, so every total on
-// the statement recalculates immediately. Staff can also edit the text, send
-// it automatically, or copy it and send from their own WhatsApp / mail app.
+// prefilled WhatsApp / email texts. Staff can fix the bill from here: every
+// ledger charge can be waived (visible credit) or voided (removed), partial
+// payments are recorded inline, and the DAMAGE & REPAIRS rows (broken /
+// cracked / lost chairs — qty, repair cost or replacement price, and whether
+// the client pays repair, pays replacement, replaces the chairs or we waive
+// it) save straight to the ledger so every total recalculates. Staff can also
+// edit the text, send it automatically, or copy it and send from their own
+// WhatsApp / mail app.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -33,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import SelectField from "../forms/SelectField";
+import { useAuth } from "../../hooks/useAuth";
 
 interface OpenBooking {
   code: string;
@@ -44,7 +49,14 @@ interface OpenBooking {
 }
 
 type DamageKind = "BROKEN" | "CRACKED" | "LOST";
-type Settlement = "PAYS" | "REPLACES";
+// PAYS only ever arrives from a server that predates the four-way
+// settlement — toRow() resolves it before the row hits a select.
+type Settlement =
+  | "PAYS_REPAIR"
+  | "PAYS_REPLACE"
+  | "REPLACES"
+  | "WAIVED"
+  | "PAYS";
 
 interface DamageLine {
   id: string;
@@ -65,7 +77,20 @@ interface DamageSummary {
   total: number;
   qtyByKind: Record<string, number>;
   replaceQty: number;
+  waivedQty: number;
   rowCount: number;
+}
+
+/** One live ledger line — the waive/void list under the stat strip. */
+interface ChargeLine {
+  _id: string;
+  bookingId: string | null;
+  type: string;
+  date: string;
+  amount: number;
+  description: string;
+  /** Damage-row entries: edited through the damage rows, never voided here. */
+  managed: boolean;
 }
 
 interface PaymentItem {
@@ -99,6 +124,7 @@ interface AmountDueData {
   total: number;
   charges: number;
   credits: number;
+  chargeLines: ChargeLine[];
   payments: number;
   paymentList: PaymentItem[];
   openBookings: OpenBooking[];
@@ -148,15 +174,55 @@ const REASON_LABELS: Record<string, string> = {
 };
 
 const KIND_OPTIONS: { value: DamageKind; label: string }[] = [
-  { value: "BROKEN", label: "Broken — replace (client pays)" },
-  { value: "CRACKED", label: "Cracked — repair (client pays)" },
-  { value: "LOST", label: "Lost / unreturned — replace" },
+  { value: "BROKEN", label: "Broken" },
+  { value: "CRACKED", label: "Cracked" },
+  { value: "LOST", label: "Lost / unreturned" },
 ];
 
-const SETTLEMENT_OPTIONS = [
-  { value: "PAYS", label: "Client pays" },
-  { value: "REPLACES", label: "Client replaces" },
+const SETTLEMENT_OPTIONS: { value: Settlement; label: string }[] = [
+  { value: "PAYS_REPAIR", label: "Client pays repair" },
+  { value: "PAYS_REPLACE", label: "Client pays replacement" },
+  { value: "REPLACES", label: "Client replaces — no charge" },
+  { value: "WAIVED", label: "Waived — we absorb it" },
 ];
+
+const PAY_METHOD_OPTIONS = [
+  { value: "CASH", label: "Cash" },
+  { value: "AIRTEL_MONEY", label: "Airtel Money" },
+  { value: "MPAMBA", label: "Mpamba" },
+  { value: "BANK", label: "Bank transfer" },
+  { value: "OTHER", label: "Other" },
+];
+
+const LEDGER_TYPE_LABELS: Record<string, string> = {
+  HIRE: "Hire charges",
+  LATE_FEE: "Late fee",
+  DAMAGE_FEE: "Damage fee",
+  LOSS_FEE: "Loss fee",
+  DEPOSIT: "Deposit",
+  ADJUSTMENT: "Adjustment",
+};
+
+/** Settlements that put money on the bill. */
+function isChargedSettlement(settlement: Settlement): boolean {
+  return settlement === "PAYS_REPAIR" || settlement === "PAYS_REPLACE" || settlement === "PAYS";
+}
+
+/** Legacy PAYS → the matching current value so the select always has a hit. */
+function resolveSettlement(
+  settlement: string,
+  kind: DamageKind,
+): Settlement {
+  if (
+    settlement === "PAYS_REPAIR" ||
+    settlement === "PAYS_REPLACE" ||
+    settlement === "REPLACES" ||
+    settlement === "WAIVED"
+  ) {
+    return settlement;
+  }
+  return kind === "CRACKED" ? "PAYS_REPAIR" : "PAYS_REPLACE";
+}
 
 function bookingLine(b: OpenBooking): string {
   const days =
@@ -180,7 +246,7 @@ function toRow(line: DamageLine): DamageRow {
     kind: line.kind,
     qty: String(line.qty),
     unitPrice: String(line.unitPrice),
-    settlement: line.settlement,
+    settlement: resolveSettlement(line.settlement, line.kind),
   };
 }
 
@@ -189,7 +255,7 @@ function defaultRow(kind: DamageKind, defaults: { brokenPrice: number; repairCos
     kind,
     qty: "1",
     unitPrice: String(kind === "CRACKED" ? defaults.repairCost : defaults.brokenPrice),
-    settlement: "PAYS",
+    settlement: kind === "CRACKED" ? "PAYS_REPAIR" : "PAYS_REPLACE",
   };
 }
 
@@ -205,6 +271,10 @@ export default function AmountDueDialog({
   customerId,
   onClose,
 }: AmountDueDialogProps) {
+  const { user } = useAuth();
+  const canEditMoney = user?.role === "ADMIN" || user?.role === "STAFF";
+  const canVoid = user?.role === "ADMIN";
+
   const [data, setData] = useState<AmountDueData | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
@@ -234,6 +304,29 @@ export default function AmountDueDialog({
   const [draftRows, setDraftRows] = useState<DamageRow[] | null>(null);
   const [savingDamage, setSavingDamage] = useState(false);
   const [damageStatus, setDamageStatus] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  // Charge fixer: waive (visible credit) or void (remove) one ledger line.
+  const [chargeAction, setChargeAction] = useState<{
+    id: string;
+    mode: "waive" | "void";
+  } | null>(null);
+  const [actionReason, setActionReason] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionStatus, setActionStatus] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  // Record a partial payment without leaving the statement.
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("CASH");
+  const [payDate, setPayDate] = useState("");
+  const [payReference, setPayReference] = useState("");
+  const [paying, setPaying] = useState(false);
+  const [payStatus, setPayStatus] = useState<{
     ok: boolean;
     text: string;
   } | null>(null);
@@ -352,6 +445,14 @@ export default function AmountDueDialog({
     setDamageBookingId("");
     setDraftRows(null);
     setDamageStatus(null);
+    setChargeAction(null);
+    setActionReason("");
+    setActionStatus(null);
+    setPayAmount("");
+    setPayMethod("CASH");
+    setPayDate("");
+    setPayReference("");
+    setPayStatus(null);
     setReloadKey(0);
     if (!customerId) {
       setData(null);
@@ -383,6 +484,9 @@ export default function AmountDueDialog({
         ]);
         if (cancelled) return;
         setData(summary.data);
+        // Default the payment date once; a date the staff already picked
+        // survives reloads (damage save, recorded payment, …).
+        setPayDate((d) => d || summary.data.asOf);
         if (!editedRef.current.message && summary.data.message) {
           setMessage(summary.data.message);
         }
@@ -432,6 +536,14 @@ export default function AmountDueDialog({
             next.unitPrice = String(
               patch.kind === "CRACKED" ? defaults.repairCost : defaults.brokenPrice,
             );
+          }
+        }
+        // …and the paying settlement follows the kind unless staff picked a
+        // free one (client replaces / waived) on purpose.
+        if (patch.kind && patch.kind !== row.kind) {
+          if (row.settlement === "PAYS_REPAIR" || row.settlement === "PAYS_REPLACE" || row.settlement === "PAYS") {
+            next.settlement =
+              patch.kind === "CRACKED" ? "PAYS_REPAIR" : "PAYS_REPLACE";
           }
         }
         return next;
@@ -485,6 +597,94 @@ export default function AmountDueDialog({
       });
     } finally {
       setSavingDamage(false);
+    }
+  }
+
+  // Waive (post a matching credit so the charge stays visible) or void
+  // (remove a charge that should never have been posted) one ledger line.
+  async function submitChargeAction(line: ChargeLine) {
+    if (!customerId || !chargeAction || actionBusy) return;
+    const reason = actionReason.trim();
+    if (!reason) return;
+    setActionBusy(true);
+    setActionStatus(null);
+    try {
+      if (chargeAction.mode === "waive") {
+        await apiRequest("/ledger/adjustments", {
+          method: "POST",
+          body: {
+            customerId,
+            bookingId: line.bookingId ?? undefined,
+            type: "ADJUSTMENT",
+            amount: -Math.abs(line.amount),
+            reason,
+          },
+        });
+        setActionStatus({
+          ok: true,
+          text: `Waived ${formatMK(Math.abs(line.amount))} — every total was recalculated.`,
+        });
+      } else {
+        await apiRequest(`/ledger/${line._id}/void`, {
+          method: "POST",
+          body: { reason },
+        });
+        setActionStatus({
+          ok: true,
+          text: "Charge voided — every total was recalculated.",
+        });
+      }
+      setChargeAction(null);
+      setActionReason("");
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setActionStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not update this charge",
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  // Record money received against this customer — the amount due follows.
+  async function recordPayment() {
+    if (!customerId || paying) return;
+    const amount = Math.round(Number(payAmount));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setPayStatus({
+        ok: false,
+        text: "Enter a positive amount in whole Kwacha.",
+      });
+      return;
+    }
+    setPaying(true);
+    setPayStatus(null);
+    try {
+      await apiRequest("/payments", {
+        method: "POST",
+        body: {
+          customerId,
+          amount,
+          method: payMethod,
+          paidDate: payDate || data?.asOf || undefined,
+          reference: payReference.trim(),
+        },
+      });
+      setPayStatus({
+        ok: true,
+        text: `Recorded ${formatMK(amount)} — payments received and amount due updated.`,
+      });
+      setPayAmount("");
+      setPayReference("");
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setPayStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not record the payment",
+      });
+    } finally {
+      setPaying(false);
     }
   }
 
@@ -654,15 +854,205 @@ export default function AmountDueDialog({
                 </p>
               )}
 
+              {/* Charges on the bill — waive the ones the customer should not
+                  pay, void the ones that were never valid. Both recalculate
+                  the statement, the balance and the PDF. */}
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">Charges &amp; adjustments</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {formatMK(data.charges)} charged
+                    {data.credits !== 0
+                      ? ` · ${formatMK(data.credits)} adjustments`
+                      : ""}
+                  </p>
+                </div>
+
+                {data.chargeLines.length === 0 ? (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    No charges yet — money appears here as bookings, fees and
+                    damage rows are posted.
+                  </p>
+                ) : (
+                  <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.chargeLines.map((line) => {
+                      const positive = line.amount > 0;
+                      const acting = chargeAction?.id === line._id;
+                      const mode = acting ? chargeAction?.mode : null;
+                      return (
+                        <li key={line._id} className="py-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">
+                                {line.date}
+                              </span>
+                              <span className="truncate text-slate-700 dark:text-slate-200">
+                                {line.description ||
+                                  LEDGER_TYPE_LABELS[line.type] ||
+                                  line.type}
+                              </span>
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              <span
+                                className={`font-semibold tabular-nums ${
+                                  positive
+                                    ? "text-slate-800 dark:text-slate-100"
+                                    : "text-emerald-700 dark:text-emerald-400"
+                                }`}
+                              >
+                                {positive
+                                  ? formatMK(line.amount)
+                                  : `− ${formatMK(Math.abs(line.amount))}`}
+                              </span>
+                              {positive && canEditMoney && !line.managed && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 px-2 text-[11px]"
+                                    disabled={actionBusy}
+                                    onClick={() => {
+                                      setChargeAction(
+                                        acting && mode === "waive"
+                                          ? null
+                                          : { id: line._id, mode: "waive" },
+                                      );
+                                      setActionReason("");
+                                      setActionStatus(null);
+                                    }}
+                                  >
+                                    Waive
+                                  </Button>
+                                  {canVoid && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-6 px-2 text-[11px]"
+                                      disabled={actionBusy}
+                                      onClick={() => {
+                                        setChargeAction(
+                                          acting && mode === "void"
+                                            ? null
+                                            : { id: line._id, mode: "void" },
+                                        );
+                                        setActionReason("");
+                                        setActionStatus(null);
+                                      }}
+                                    >
+                                      Void
+                                    </Button>
+                                  )}
+                                </>
+                              )}
+                              {positive && line.managed && (
+                                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                  edit below
+                                </span>
+                              )}
+                            </span>
+                          </div>
+
+                          {acting && (
+                            <div className="mt-2 flex flex-wrap items-end gap-2 rounded-md bg-slate-50 p-2 dark:bg-slate-800">
+                              <div className="min-w-52 flex-1 space-y-1">
+                                <Label htmlFor={`charge-reason-${line._id}`}>
+                                  {mode === "waive"
+                                    ? "Reason for the waiver"
+                                    : "Reason for voiding"}
+                                </Label>
+                                <Input
+                                  id={`charge-reason-${line._id}`}
+                                  value={actionReason}
+                                  disabled={actionBusy}
+                                  autoFocus
+                                  placeholder={
+                                    mode === "waive"
+                                      ? "e.g. Agreed with the customer"
+                                      : "e.g. Posted by mistake"
+                                  }
+                                  onChange={(e) =>
+                                    setActionReason(e.target.value)
+                                  }
+                                />
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={actionBusy || !actionReason.trim()}
+                                onClick={() => void submitChargeAction(line)}
+                              >
+                                {actionBusy ? (
+                                  <Loader2
+                                    className="h-4 w-4 animate-spin"
+                                    aria-hidden
+                                  />
+                                ) : mode === "waive" ? (
+                                  <CheckCircle2 aria-hidden />
+                                ) : (
+                                  <Ban aria-hidden />
+                                )}
+                                {mode === "waive"
+                                  ? `Waive ${formatMK(Math.abs(line.amount))}`
+                                  : "Void entry"}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={actionBusy}
+                                onClick={() => {
+                                  setChargeAction(null);
+                                  setActionReason("");
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {actionStatus && (
+                  <p
+                    role="status"
+                    className={`mt-2 text-xs ${
+                      actionStatus.ok
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-red-600 dark:text-red-400"
+                    }`}
+                  >
+                    {actionStatus.text}
+                  </p>
+                )}
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Waiving keeps the charge visible and posts a matching credit;
+                  voiding removes a charge that should never have been posted.
+                  Damage charges are edited through the rows below.
+                </p>
+              </div>
+
               {/* Damage & repairs: persisted rows per booking — saving them
                   recalculates the statement, ledger and PDF automatically. */}
               <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Damage &amp; repairs</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {damageRowCount > 0
-                      ? `${formatMK(damageCharge)} charged · ${damageRowCount} row${damageRowCount === 1 ? "" : "s"}`
-                      : "No chairs assessed yet"}
+                  <p
+                    className={
+                      rowsDirty
+                        ? "text-xs font-medium text-amber-600 dark:text-amber-400"
+                        : "text-xs text-slate-500 dark:text-slate-400"
+                    }
+                  >
+                    {rowsDirty
+                      ? "Unsaved edits"
+                      : damageRowCount > 0
+                        ? `${formatMK(damageCharge)} charged · ${damageRowCount} row${damageRowCount === 1 ? "" : "s"}`
+                        : "No chairs assessed yet"}
                   </p>
                 </div>
 
@@ -701,8 +1091,9 @@ export default function AmountDueDialog({
                       )}
                       {rows.map((row, i) => {
                         const invalid = rowInvalid(row);
+                        const charged = isChargedSettlement(row.settlement);
                         const amount =
-                          row.settlement === "PAYS" &&
+                          charged &&
                           !invalid &&
                           Number(row.qty) * Math.round(Number(row.unitPrice));
                         return (
@@ -738,8 +1129,8 @@ export default function AmountDueDialog({
                             </div>
                             <div className="space-y-1">
                               <Label className="text-xs">
-                                {row.kind === "CRACKED"
-                                  ? "Repair cost"
+                                {row.settlement === "PAYS_REPAIR"
+                                  ? "Repair cost each"
                                   : "Price each"}
                               </Label>
                               <Input
@@ -779,9 +1170,11 @@ export default function AmountDueDialog({
                               >
                                 {invalid
                                   ? "check qty/price"
-                                  : row.settlement === "PAYS"
+                                  : charged
                                     ? formatMK(amount || 0)
-                                    : "not charged"}
+                                    : row.settlement === "WAIVED"
+                                      ? "waived"
+                                      : "not charged"}
                               </p>
                             </div>
                             <div className="flex items-end">
@@ -855,22 +1248,23 @@ export default function AmountDueDialog({
                       {damageCharge > 0
                         ? `Charged rows are already inside the amount due (${formatMK(
                             damageCharge,
-                          )}). Change a qty or price, save, and every figure follows.`
-                        : "Rows the client replaces are shown but never charged. Prices come from Settings and can be overridden per row."}
+                          )}). Change a qty, price or settlement, save, and every figure follows.`
+                        : "Repair / replacement rows add to the bill; client-replaces and waived rows are shown but never charged. Prices come from Settings and can be overridden per row."}
                     </p>
                   </>
                 )}
               </div>
 
-              {/* Payments received so far — partial payments are normal. */}
-              {data.paymentList.length > 0 && (
-                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">Payments received</p>
-                    <p className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                      {formatMK(data.payments)} so far
-                    </p>
-                  </div>
+              {/* Payments received so far — partial payments are normal, and
+                  staff can record one right here without leaving the bill. */}
+              <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">Payments received</p>
+                  <p className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                    {formatMK(data.payments)} so far
+                  </p>
+                </div>
+                {data.paymentList.length > 0 && (
                   <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
                     {data.paymentList.map((p, i) => (
                       <li
@@ -888,11 +1282,103 @@ export default function AmountDueDialog({
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Outstanding: {formatMK(data.total)}
-                  </p>
-                </div>
-              )}
+                )}
+
+                {canEditMoney && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                      Record a payment (deducted from the amount due
+                      immediately)
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end">
+                      <div className="space-y-1">
+                        <Label htmlFor="ad-pay-amount" className="text-xs">
+                          Amount
+                        </Label>
+                        <Input
+                          id="ad-pay-amount"
+                          type="number"
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          value={payAmount}
+                          disabled={paying}
+                          placeholder="0"
+                          onChange={(e) => setPayAmount(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Method</Label>
+                        <SelectField
+                          id="ad-pay-method"
+                          value={payMethod}
+                          disabled={paying}
+                          onValueChange={setPayMethod}
+                          options={PAY_METHOD_OPTIONS}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="ad-pay-date" className="text-xs">
+                          Date
+                        </Label>
+                        <Input
+                          id="ad-pay-date"
+                          type="date"
+                          value={payDate}
+                          disabled={paying}
+                          onChange={(e) => setPayDate(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="ad-pay-ref" className="text-xs">
+                          Reference
+                        </Label>
+                        <Input
+                          id="ad-pay-ref"
+                          value={payReference}
+                          disabled={paying}
+                          placeholder="e.g. MP12345"
+                          onChange={(e) => setPayReference(e.target.value)}
+                        />
+                      </div>
+                      <div className="flex items-end">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={paying || !payAmount.trim()}
+                          onClick={() => void recordPayment()}
+                        >
+                          {paying ? (
+                            <Loader2
+                              className="h-4 w-4 animate-spin"
+                              aria-hidden
+                            />
+                          ) : (
+                            <Plus aria-hidden />
+                          )}
+                          {paying ? "Recording…" : "Record payment"}
+                        </Button>
+                      </div>
+                    </div>
+                    {payStatus && (
+                      <p
+                        role="status"
+                        className={`text-xs ${
+                          payStatus.ok
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {payStatus.text}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  Outstanding: {formatMK(data.total)}
+                </p>
+              </div>
             </>
           )}
 

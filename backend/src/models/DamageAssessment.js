@@ -1,7 +1,9 @@
 // Persisted damage assessment for one booking: every chair the client broke,
 // cracked or lost, what each kind costs (replacement price or repair cost) and
-// whether the client pays or replaces the chairs himself. The amount-due
-// statement reads these rows, and every PAYS row is mirrored into the ledger
+// how it settles — client pays repair, client pays replacement, client
+// replaces the chairs himself, or we waive the charge. The amount-due
+// statement reads these rows, and every chargeable row (PAYS_REPAIR /
+// PAYS_REPLACE, plus legacy PAYS) is mirrored into the ledger
 // (idempotencyKey DAMAGE:<assessment>:<item>) so one balance drives the whole
 // portal. Editing a row updates its ledger entry — totals recalculate
 // everywhere at once.
@@ -17,10 +19,12 @@ const damageItemSchema = new mongoose.Schema(
     },
     qty: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
-    // PAYS → charged on the statement; REPLACES → shown but never charged.
+    // PAYS_REPAIR / PAYS_REPLACE → charged on the statement; REPLACES /
+    // WAIVED → shown but never charged. PAYS is the legacy value (pre-4-way
+    // settlement) and stays valid so old rows and history keep saving.
     settlement: {
       type: String,
-      enum: ["PAYS", "REPLACES"],
+      enum: ["PAYS_REPAIR", "PAYS_REPLACE", "REPLACES", "WAIVED", "PAYS"],
       default: "PAYS",
     },
     note: { type: String, default: "", trim: true },

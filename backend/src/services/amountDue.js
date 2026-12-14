@@ -83,6 +83,24 @@ async function getAmountDue(customerId) {
   const credits = validEntries
     .filter((e) => Number(e.amount) < 0)
     .reduce((sum, e) => sum + Number(e.amount), 0);
+  // Every live ledger line so the dialog can list them with waive/void
+  // actions. `managed` marks damage-row entries — those are edited through
+  // the damage rows, never voided directly (a save would restore them).
+  const chargeLines = validEntries
+    .map((e) => ({
+      _id: String(e._id),
+      bookingId: e.bookingId ? String(e.bookingId) : null,
+      type: e.type,
+      date: e.date ? String(e.date).slice(0, 10) : "",
+      amount: Number(e.amount) || 0,
+      description: e.description || "",
+      managed: String(e.idempotencyKey || "").startsWith("DAMAGE:"),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.amount > 0) - Number(a.amount > 0) ||
+        b.date.localeCompare(a.date),
+    );
   const paymentsTotal = calcPaymentsTotal(payments);
   // Same number the portal shows everywhere (charges net of payments).
   // Damage charges are already inside — they were posted when the rows were
@@ -135,6 +153,7 @@ async function getAmountDue(customerId) {
     total,
     charges,
     credits,
+    chargeLines,
     payments: paymentsTotal,
     paymentList,
     openBookings: bookings.map((b) => ({

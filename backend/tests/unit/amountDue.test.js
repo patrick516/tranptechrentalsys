@@ -50,12 +50,42 @@ describe("normalizeDamageItems", () => {
     expect(normalizeDamageItems([{ kind: "BROKEN", qty: -3 }])).toEqual([]);
   });
 
-  it("charges qty × unitPrice and defaults to PAYS", () => {
+  it("defaults the settlement by kind and maps legacy PAYS", () => {
     expect(
       normalizeDamageItems([{ kind: "BROKEN", qty: 4, unitPrice: 22000 }]),
     ).toEqual([
-      { kind: "BROKEN", qty: 4, unitPrice: 22000, settlement: "PAYS", note: "" },
+      {
+        kind: "BROKEN",
+        qty: 4,
+        unitPrice: 22000,
+        settlement: "PAYS_REPLACE",
+        note: "",
+      },
     ]);
+    // Legacy PAYS payloads keep working: cracked → repair, broken → replacement.
+    expect(
+      normalizeDamageItems([
+        { kind: "CRACKED", qty: 1, unitPrice: 5000, settlement: "PAYS" },
+      ])[0].settlement,
+    ).toBe("PAYS_REPAIR");
+    expect(
+      normalizeDamageItems([
+        { kind: "BROKEN", qty: 1, unitPrice: 22000, settlement: "PAYS" },
+      ])[0].settlement,
+    ).toBe("PAYS_REPLACE");
+    // The four current settlements pass through untouched.
+    for (const settlement of [
+      "PAYS_REPAIR",
+      "PAYS_REPLACE",
+      "REPLACES",
+      "WAIVED",
+    ]) {
+      expect(
+        normalizeDamageItems([
+          { kind: "BROKEN", qty: 1, unitPrice: 1000, settlement },
+        ])[0].settlement,
+      ).toBe(settlement);
+    }
   });
 
   it("keeps REPLACES, rounds prices and accepts numeric strings", () => {
@@ -103,23 +133,45 @@ describe("summarizeDamage", () => {
     },
   ];
 
-  it("sums only PAYS rows into the charge and tags booking codes", () => {
+  it("sums only paying rows into the charge and tags booking codes", () => {
     const summary = summarizeDamage(assessments, { b1: "B-0002" });
     expect(summary.charge).toBe(4 * 22000 + 2 * 5000);
     expect(summary.total).toBe(summary.charge + 3 * 22000);
     expect(summary.rowCount).toBe(3);
     expect(summary.replaceQty).toBe(3);
+    expect(summary.waivedQty).toBe(0);
     expect(summary.qtyByKind).toEqual({ BROKEN: 7, CRACKED: 2, LOST: 0 });
+    // Legacy PAYS rows arrive resolved: broken → pays replacement,
+    // cracked → pays repair.
     expect(summary.lines[0]).toMatchObject({
       bookingCode: "B-0002",
       kind: "BROKEN",
       qty: 4,
       unitPrice: 22000,
-      settlement: "PAYS",
+      settlement: "PAYS_REPLACE",
       amount: 88000,
       charge: 88000,
     });
+    expect(summary.lines[1].settlement).toBe("PAYS_REPAIR");
     expect(summary.lines[2].charge).toBe(0);
+  });
+
+  it("counts waived rows as free and tracks waivedQty", () => {
+    const summary = summarizeDamage([
+      {
+        bookingId: "b1",
+        items: [
+          { _id: "w1", kind: "BROKEN", qty: 2, unitPrice: 22000, settlement: "WAIVED" },
+          { _id: "w2", kind: "CRACKED", qty: 1, unitPrice: 5000, settlement: "PAYS_REPAIR" },
+          { _id: "w3", kind: "LOST", qty: 1, unitPrice: 30000, settlement: "PAYS_REPLACE" },
+        ],
+      },
+    ]);
+    expect(summary.charge).toBe(5000 + 30000);
+    expect(summary.waivedQty).toBe(2);
+    expect(summary.replaceQty).toBe(0);
+    expect(summary.lines[0].charge).toBe(0);
+    expect(summary.lines[0].amount).toBe(44000);
   });
 
   it("handles no assessments at all", () => {

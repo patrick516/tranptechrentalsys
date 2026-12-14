@@ -77,7 +77,7 @@ from `ADMIN_SEED_EMAIL` plus sample data) — on a real install just use
 | `Booking` | code, dates, qty, `qtyOut`, status, rate snapshot, delivery/return detail |
 | `LedgerEntry` | every money movement: `HIRE`, `LATE_FEE`, `DAMAGE_FEE`, `LOSS_FEE`, `DEPOSIT`, `ADJUSTMENT` |
 | `Payment` | money received: amount, method, reference, `CONFIRMED`/`VOID` |
-| `DamageAssessment` | one per booking: damage rows (kind `BROKEN`/`CRACKED`/`LOST`, qty, unit price, `PAYS`/`REPLACES`) + edit history; every `PAYS` row is mirrored into the ledger under `DAMAGE:<assessment>:<item>` |
+| `DamageAssessment` | one per booking: damage rows (kind `BROKEN`/`CRACKED`/`LOST`, qty, unit price, settlement `PAYS_REPAIR`/`PAYS_REPLACE`/`REPLACES`/`WAIVED`, legacy `PAYS` still valid) + edit history; every paying row is mirrored into the ledger under `DAMAGE:<assessment>:<item>` |
 | `StockMovement` | `PURCHASE`, `FOUND`, `REPAIRED`, `LOST`, `DAMAGED`, `WRITE_OFF` |
 | `Promise` | customer commitments: `PAYMENT`/`RETURN`, `PENDING`/`KEPT`/`BROKEN`/`CANCELLED` |
 | `Message` | outbound WhatsApp/SMS: template, body, status, retries |
@@ -300,25 +300,37 @@ Texts come from `services/shareTexts.js#buildInvoiceShareTexts()`.
 **Amount due** (statement of account, `services/amountDue.js`):
 `GET /invoices/amount-due/:customerId` (ADMIN/STAFF/VIEWER) returns a snapshot
 of what the customer owes **as of today** — `charges` (positive non-voided
-ledger entries), `credits` (negative entries), `payments` (confirmed) with a
-`paymentList` of the recent receipts, and `amountDue` from the same
-`calcBalance()` maths the portal shows — plus `openBookings` (RESERVED/OUT,
-max 8), `assessableBookings` (open + returned, for the damage editor),
-`damageDefaults` (Settings prices), business/contact info and the prefilled
-texts from `buildAmountDueShareTexts()`. It is deliberately **not** called a
-quotation: the charges already exist and chairs may already be out.
+ledger entries), `credits` (negative entries), `chargeLines` (every live
+ledger line with id/type/date/amount plus a `managed` flag on damage-row
+entries — the list the dialog's waive/void actions work on), `payments`
+(confirmed) with a `paymentList` of the recent receipts, and `amountDue`
+from the same `calcBalance()` maths the portal shows — plus `openBookings`
+(RESERVED/OUT, max 8), `assessableBookings` (open + returned, for the damage
+editor), `damageDefaults` (Settings prices), business/contact info and the
+prefilled texts from `buildAmountDueShareTexts()`. It is deliberately
+**not** called a quotation: the charges already exist and chairs may already
+be out.
 
 **Damage & repairs** (`services/damage.service.js`, model
 `DamageAssessment`): staff record how many chairs are broken / cracked / lost
-per booking, the replacement price or repair cost per row and whether the
-client `PAYS` or `REPLACES` them — from the Amount-due dialog or seeded
-automatically by `POST /bookings/:id/return` (unreturned → `BROKEN` × the
-`brokenChairPriceDefault`, damaged → `CRACKED` × `repairCostPerChairDefault`).
-Saving through `PUT /bookings/:id/damage` mirrors every chargeable row into
-the ledger under `DAMAGE:<assessmentId>:<itemId>` (edit updates the entry,
-delete voids it), so the statement total, the payments-page balance and the
-PDF all recalculate at once — no double entry anywhere. `REPLACES` rows are
-shown on the statement but never charged.
+per booking, the repair cost or replacement price per row, and how each row
+settles — `PAYS_REPAIR` (client pays the repair), `PAYS_REPLACE` (client pays
+the replacement), `REPLACES` (client brings chairs — never charged) or
+`WAIVED` (we absorb it). Rows are edited from the Amount-due dialog or
+seeded automatically by `POST /bookings/:id/return` (unreturned → `BROKEN` ×
+the `brokenChairPriceDefault`, damaged → `CRACKED` ×
+`repairCostPerChairDefault`). Saving through `PUT /bookings/:id/damage`
+mirrors every paying row into the ledger under
+`DAMAGE:<assessmentId>:<itemId>` (edit updates the entry, delete or free
+settlement voids it), so the statement total, the payments-page balance and
+the PDF all recalculate at once — no double entry anywhere. Legacy `PAYS`
+rows are resolved on read: cracked → repair, broken/lost → replacement.
+
+**Fixing the bill**: `POST /ledger/adjustments` with a negative amount
+waives a charge (the charge stays visible, a matching credit cancels it) and
+`POST /ledger/:id/void` (ADMIN) removes a charge that should never have been
+posted — both are exposed in the Amount-due dialog's charge list, and
+`POST /payments` records a partial payment from the same dialog.
 
 `GET …/pdf` renders `services/exports/amountDuePdf.js` (single A4: header,
 customer, open bookings, breakdown, **DAMAGE & REPAIRS** rows, **PAYMENTS

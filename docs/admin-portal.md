@@ -155,18 +155,25 @@ business maths, it only renders.
   button; once a phone number is known, **Open chat** rebuilds the wa.me link
   from the (possibly edited) message, and **Open email** opens a `mailto:`
   with the customer's address as recipient.
-- **`AmountDueDialog`** — statement of account for one customer: charged /
-  adjustments / paid / amount-due stat row (with a **without damage &
-  repairs** sub-line), open-booking lines, phone field, **Send on WhatsApp**
+- **`AmountDueDialog`** — statement of account for one customer and the place
+  to fix it: charged / adjustments / paid / amount-due stat row (with a
+  **without damage & repairs** sub-line), open-booking lines, and a
+  **Charges & adjustments** list of every live ledger line where staff can
+  **Waive** a charge (keeps it visible, posts a matching credit — reason
+  required) or **Void** it (ADMIN — removes a charge that should never have
+  been posted). The **Payments received** block records a partial payment
+  inline (amount, method, date, reference → `POST /payments`), which deducts
+  from the amount due immediately. Sharing: phone field, **Send on WhatsApp**
   (`POST /invoices/amount-due/:id/share` with the edited message), copy PDF,
   open chat, email button, the same editable prefilled texts, and the
   generated PDF (`GET /invoices/amount-due/:id/pdf`) inline. It also edits
   the booking's **damage & repairs**: pick an assessable booking (open or
-  returned), add rows (broken / cracked / lost × qty × unit price +
-  `PAYS`/`REPLACES`), then **Save & update totals** (`PUT
-  /bookings/:id/damage`) — the server mirrors the rows into the ledger and
-  the dialog reloads with new totals. A **payments received** list shows the
-  recent receipts against the amount due.
+  returned), add rows (broken / cracked / lost × qty × repair cost or
+  replacement price × settlement — **client pays repair**, **client pays
+  replacement**, **client replaces (no charge)**, **waived**), then **Save &
+  update totals** (`PUT /bookings/:id/damage`) — the server mirrors the rows
+  into the ledger and the dialog reloads with new totals (unsaved edits are
+  flagged in the section header).
 | **Settings** | Business name, rate/late fee/grace days, broken-chair price and repair-cost defaults (used by the return flow and the damage editor), SMS cap and mode. |
 | **Login** | email + password → `/auth/login`. |
 | **Register** | shown only when `GET /auth/setup` says the database has no users. Name, email, password (10+ chars) → `POST /auth/register`; the account is created as `ADMIN` and signed in automatically, and every other URL redirects here until it exists. |

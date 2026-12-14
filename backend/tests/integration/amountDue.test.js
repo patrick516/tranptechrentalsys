@@ -172,6 +172,9 @@ describe("Amount-due endpoints", () => {
     ]);
     expect(entries.reduce((s, e) => s + e.amount, 0)).toBe(98000);
     expect(entries.every((e) => !e.voidedAt)).toBe(true);
+    // Damage entries are flagged managed — the dialog edits them through the
+    // damage rows, never by voiding directly.
+    expect(res.body.data.chargeLines.some((l) => l.managed)).toBe(true);
   });
 
   it("updates the same ledger entry when a row's qty or price changes", async () => {
@@ -243,13 +246,14 @@ describe("Amount-due endpoints", () => {
     expect(res.body.data.damage.rowCount).toBe(0);
   });
 
-  it("never charges client-replaces rows", async () => {
+  it("never charges client-replaces or waived rows", async () => {
     const res0 = await request(app)
       .put(`/api/v1/bookings/${bookingId}/damage`)
       .set(auth())
       .send({
         items: [
           { kind: "BROKEN", qty: 3, unitPrice: 22000, settlement: "REPLACES" },
+          { kind: "CRACKED", qty: 2, unitPrice: 5000, settlement: "WAIVED" },
         ],
       });
     expect(res0.status).toBe(200);
@@ -264,9 +268,88 @@ describe("Amount-due endpoints", () => {
       .get(`/api/v1/invoices/amount-due/${customerId}`)
       .set(auth());
     expect(res.body.data.amountDue).toBe(150000);
-    expect(res.body.data.damage.rowCount).toBe(1);
+    expect(res.body.data.damage.rowCount).toBe(2);
     expect(res.body.data.damage.replaceQty).toBe(3);
+    expect(res.body.data.damage.waivedQty).toBe(2);
     expect(res.body.data.message).toContain("not charged");
+    expect(res.body.data.message).toContain("waived by us");
+  });
+
+  it("lists charge lines and lets staff void a wrong charge and waive a forgiven one", async () => {
+    // The daily job posted two late fees: one by mistake, one the customer
+    // talked us out of. Both show up as editable charge lines.
+    const mistaken = await LedgerEntry.create({
+      customerId,
+      bookingId,
+      type: "LATE_FEE",
+      date: "2026-12-01",
+      dueDate: "2026-12-01",
+      amount: 24000,
+      description: "Late fee",
+      source: "SYSTEM",
+    });
+    await LedgerEntry.create({
+      customerId,
+      bookingId,
+      type: "LATE_FEE",
+      date: "2026-12-02",
+      dueDate: "2026-12-02",
+      amount: 24000,
+      description: "Late fee",
+      source: "SYSTEM",
+    });
+
+    const before = await request(app)
+      .get(`/api/v1/invoices/amount-due/${customerId}`)
+      .set(auth());
+    expect(before.body.data.amountDue).toBe(198000); // 150k + 24k + 24k
+    expect(before.body.data.chargeLines).toHaveLength(3);
+    expect(
+      before.body.data.chargeLines.every((l) => l.managed === false),
+    ).toBe(true);
+    expect(before.body.data.chargeLines[0].amount).toBeGreaterThan(0);
+
+    // Wrong charge → void it (the row disappears from the balance).
+    const voided = await request(app)
+      .post(`/api/v1/ledger/${mistaken._id}/void`)
+      .set(auth())
+      .send({ reason: "Return was marked late by mistake" });
+    expect(voided.status).toBe(200);
+
+    const afterVoid = await request(app)
+      .get(`/api/v1/invoices/amount-due/${customerId}`)
+      .set(auth());
+    expect(afterVoid.body.data.amountDue).toBe(174000);
+    expect(afterVoid.body.data.chargeLines).toHaveLength(2);
+
+    // Forgiven charge → waive it: the charge stays visible and a negative
+    // adjustment cancels it, so the statement reads honestly.
+    const waived = await request(app)
+      .post("/api/v1/ledger/adjustments")
+      .set(auth())
+      .send({
+        customerId,
+        bookingId,
+        amount: -24000,
+        reason: "Late fee agreed to be forgiven",
+      });
+    expect(waived.status).toBe(201);
+
+    const afterWaive = await request(app)
+      .get(`/api/v1/invoices/amount-due/${customerId}`)
+      .set(auth());
+    expect(afterWaive.body.data.amountDue).toBe(150000);
+    expect(afterWaive.body.data.credits).toBe(-24000);
+    expect(afterWaive.body.data.chargeLines).toHaveLength(3);
+    expect(
+      afterWaive.body.data.chargeLines.some(
+        (l) => l.amount === -24000 && l.type === "ADJUSTMENT",
+      ),
+    ).toBe(true);
+    // The original charge line is still there — waived, not hidden.
+    expect(
+      afterWaive.body.data.chargeLines.filter((l) => l.amount === 24000),
+    ).toHaveLength(1);
   });
 
   it("rejects invalid damage rows", async () => {
@@ -349,7 +432,7 @@ describe("Amount-due endpoints", () => {
       kind: "BROKEN",
       qty: 4,
       unitPrice: 22000, // from Settings.brokenChairPriceDefault
-      settlement: "PAYS",
+      settlement: "PAYS_REPLACE", // unreturned chairs → client pays replacement
     });
 
     // The statement picks the seeded row up: 4 × 22,000 = 88,000 on top.

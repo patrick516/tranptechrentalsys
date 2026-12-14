@@ -320,7 +320,11 @@ async function generateAmountDuePdfBuffer(s) {
         for (const item of lines) {
           const paying = item.charge > 0;
           const label = damageItemLabel(item);
-          const repair = item.kind === "CRACKED" ? " (repair)" : "";
+          const repair =
+            item.settlement === "PAYS_REPAIR" ||
+            (item.settlement === "PAYS" && item.kind === "CRACKED")
+              ? " (repair)"
+              : "";
           const where = item.bookingCode ? ` · ${item.bookingCode}` : "";
           const leftText = `${label}${repair} × ${mk(item.unitPrice)}${where}`;
           doc.font(FONT).fontSize(9.5).fillColor(SLATE).text(leftText, left, y, {
@@ -328,11 +332,16 @@ async function generateAmountDuePdfBuffer(s) {
             lineBreak: false,
             ellipsis: true,
           });
+          const rightText = paying
+            ? mk(item.amount)
+            : item.settlement === "WAIVED"
+              ? "waived"
+              : "–";
           doc
             .font(FONT_BOLD)
             .fontSize(9.5)
             .fillColor(paying ? NAVY : MUTED)
-            .text(paying ? mk(item.amount) : "–", left, y, {
+            .text(rightText, left, y, {
               width,
               align: "right",
               lineBreak: false,
@@ -353,22 +362,28 @@ async function generateAmountDuePdfBuffer(s) {
           y += 14;
         }
         if (roomFor(need)) {
+          const replaceQty = damage.replaceQty || 0;
+          const waivedQty = damage.waivedQty || 0;
+          const freeBits = [];
+          if (replaceQty > 0) {
+            freeBits.push(`${replaceQty} chair(s) replaced by the client`);
+          }
+          if (waivedQty > 0) freeBits.push(`${waivedQty} chair(s) waived by us`);
+          const noteText =
+            damage.charge > 0
+              ? `Included in the total — ${mk(damage.charge)} for damage & repairs${
+                  freeBits.length > 0
+                    ? `; ${freeBits.join(", ")}, not charged`
+                    : ""
+                }.`
+              : freeBits.length > 0
+                ? `${freeBits.join(", ")} — not charged.`
+                : "Not charged — see the rows above.";
           doc
             .font(FONT)
             .fontSize(8.5)
             .fillColor(SLATE)
-            .text(
-              damage.charge > 0
-                ? `Included in the total — ${mk(damage.charge)} for damage & repairs${
-                    damage.replaceQty > 0
-                      ? `; ${damage.replaceQty} chair(s) replaced by the client, not charged`
-                      : ""
-                  }.`
-                : "Not charged — the client replaces these chairs himself.",
-              left,
-              y,
-              { width, lineBreak: false, ellipsis: true },
-            );
+            .text(noteText, left, y, { width, lineBreak: false, ellipsis: true });
           y += 16;
         }
       }
@@ -420,6 +435,14 @@ async function generateAmountDuePdfBuffer(s) {
     const charge = damage?.charge || 0;
     const payingDamage = charge > 0;
     const replaceQty = damage?.replaceQty || 0;
+    const waivedQty = damage?.waivedQty || 0;
+    const freeTotalBits = [];
+    if (replaceQty > 0) {
+      freeTotalBits.push(`${replaceQty} chair(s) replaced by the client — not charged`);
+    }
+    if (waivedQty > 0) {
+      freeTotalBits.push(`${waivedQty} chair(s) waived — not charged`);
+    }
 
     y += 6;
     rule(doc, y);
@@ -515,7 +538,9 @@ async function generateAmountDuePdfBuffer(s) {
         .fontSize(9)
         .fillColor(SLATE)
         .text(
-          `Amount due ${mk(s.amountDue)} · ${replaceQty} chair(s) to be replaced by the client — not charged`,
+          `Amount due ${mk(s.amountDue)}${
+            freeTotalBits.length > 0 ? ` · ${freeTotalBits.join(" · ")}` : ""
+          }`,
           left,
           y,
           { width, lineBreak: false, ellipsis: true },
