@@ -841,7 +841,7 @@ export default function AmountDueDialog({
                   </p>
                   {damageCharge > 0 && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      without damage {formatMK(data.withoutDamage)}
+                      incl. damage &amp; repairs {formatMK(damageCharge)}
                     </p>
                   )}
                 </div>

@@ -449,33 +449,33 @@ async function generateAmountDuePdfBuffer(s) {
     y += 16;
 
     if (payingDamage) {
-      // Two figures: charges without damage, and the grand total.
-      doc
-        .font(FONT_BOLD)
-        .fontSize(11)
-        .fillColor(SLATE)
-        .text("WITHOUT DAMAGE & REPAIRS", left, y + 5, { lineBreak: false });
-      doc
-        .font(FONT_BOLD)
-        .fontSize(18)
-        .fillColor(NAVY)
-        .text(mk(s.withoutDamage ?? s.amountDue), left, y, {
-          width,
-          align: "right",
+      // Explicit addition: what is owed without damage, plus the damage, is
+      // the total — the reader can see the total includes damage & repairs.
+      const hireLabel =
+        (s.payments || 0) > 0
+          ? "Hire & other charges (after payments)"
+          : "Hire & other charges";
+      const sumRows = [
+        [hireLabel, mk(s.withoutDamage ?? s.amountDue), false],
+        ["Damage & repairs", `+ ${mk(charge)}`, true],
+      ];
+      for (const [label, value, isDamage] of sumRows) {
+        doc.font(FONT).fontSize(10).fillColor(SLATE).text(label, left, y, {
           lineBreak: false,
         });
-      y += 26;
-      doc
-        .font(FONT)
-        .fontSize(9)
-        .fillColor(MUTED)
-        .text("Hire charges only — damage & repairs settled separately", left, y, {
-          width,
-          lineBreak: false,
-          ellipsis: true,
-        });
-      y += 18;
+        doc
+          .font(FONT_BOLD)
+          .fontSize(10)
+          .fillColor(isDamage ? BLUE : NAVY)
+          .text(value, left, y, {
+            width,
+            align: "right",
+            lineBreak: false,
+          });
+        y += 18;
+      }
 
+      y += 4;
       rule(doc, y);
       y += 14;
 
@@ -499,9 +499,11 @@ async function generateAmountDuePdfBuffer(s) {
         .fontSize(9)
         .fillColor(SLATE)
         .text(
-          `Amount due ${mk(s.withoutDamage ?? s.amountDue)} + damage & repairs ${mk(
-            charge,
-          )} · payments received ${mk(s.payments)}`,
+          `Damage & repairs are included in this total${
+            (s.payments || 0) > 0
+              ? ` · payments received ${mk(s.payments)} already deducted`
+              : ""
+          }`,
           left,
           y,
           { width, lineBreak: false, ellipsis: true },
