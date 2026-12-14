@@ -9,6 +9,7 @@ const {
   returnBookingSchema,
   extendBookingSchema,
   cancelBookingSchema,
+  damageAssessmentSchema,
 } = require("../validators/bookings.validator");
 const bookingsController = require("../controllers/bookings.controller");
 
@@ -31,6 +32,19 @@ router.get(
   "/:id",
   requireRoles("ADMIN", "STAFF", "VIEWER"),
   bookingsController.detail,
+);
+// Damage & repairs assessment: read the rows, or replace them (the ledger
+// entries mirror the rows — totals recalculate everywhere immediately).
+router.get(
+  "/:id/damage",
+  requireRoles("ADMIN", "STAFF", "VIEWER"),
+  bookingsController.getDamage,
+);
+router.put(
+  "/:id/damage",
+  requireRoles("ADMIN", "STAFF"),
+  validate({ body: damageAssessmentSchema }),
+  bookingsController.putDamage,
 );
 router.post(
   "/:id/pickup",

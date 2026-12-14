@@ -24,16 +24,39 @@ const LINE = "#E2E8F0";
 const FONT = "Helvetica";
 const FONT_BOLD = "Helvetica-Bold";
 
-// Public logo (hosted with the deployed portal) and the hand-written
+// The company logo ships with the backend (primary — works offline) and a
+// hosted copy on the deployed portal is only a fallback, plus the hand-written
 // signature kept in the backend images folder.
+const LOGO_LOCAL_PATH = path.join(
+  __dirname,
+  "../../images/TranptechChairsLogo.png",
+);
 const LOGO_URL =
-  "https://tranptechrentalsys-5qzp-tawny.vercel.app/images/RentalsLogo.png";
-const LOGO_ASPECT = 505 / 94; // width / height of the hosted PNG
+  "https://tranptechrentalsys-5qzp-tawny.vercel.app/images/TranptechChairsLogo.png";
+const LOGO_ASPECT = 505 / 94; // fallback width / height when size is unknown
 const SIGNATURE_PATH = path.join(__dirname, "../../images/signature.png");
 
 const LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 let logoCache = { buffer: null, at: 0 };
 let signatureCache;
+
+/**
+ * Width/height of a PNG straight from its IHDR chunk (no image library
+ * needed) so the header can scale the logo whatever its aspect ratio is.
+ *
+ * @param {Buffer} buffer
+ * @returns {{width: number, height: number}|null}
+ */
+function logoSize(buffer) {
+  try {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 24) return null;
+    if (buffer.readUInt32BE(0) !== 0x89504e47) return null; // PNG signature
+    if (buffer.toString("ascii", 12, 16) !== "IHDR") return null;
+    return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+  } catch {
+    return null;
+  }
+}
 
 const METHOD_LABELS = {
   AIRTEL_MONEY: "Airtel Money",
@@ -51,16 +74,24 @@ function methodLabel(method) {
   return METHOD_LABELS[method] || method || "–";
 }
 
-// Logo download is best-effort: an offline render still produces a complete
-// invoice, just without the picture. Cached for a day.
+// Logo loading is best-effort: an offline render still produces a complete
+// invoice, just without the picture. The local file is tried first (cached
+// for the process); the hosted copy is only a fallback.
 async function loadLogo() {
-  // Tests run offline: render without the logo instead of waiting on a
-  // network fetch that a sandbox can never complete.
-  if (process.env.NODE_ENV === "test") return null;
   const now = Date.now();
   if (logoCache.buffer && now - logoCache.at < LOGO_TTL_MS) {
     return logoCache.buffer;
   }
+  try {
+    const buffer = fs.readFileSync(LOGO_LOCAL_PATH);
+    logoCache = { buffer, at: now };
+    return buffer;
+  } catch {
+    /* no local copy — try the hosted one below */
+  }
+  // Tests run offline: render without the logo instead of waiting on a
+  // network fetch that a sandbox can never complete.
+  if (process.env.NODE_ENV === "test") return null;
   try {
     const res = await fetch(LOGO_URL, {
       signal: AbortSignal.timeout(8000),
@@ -171,11 +202,12 @@ async function generateInvoicePdfBuffer({
     const balanceBefore = Number(balance || 0) + Number(payment.amount || 0);
 
     const y0 = 48;
-    const logoHeight = 30;
+    const logoHeight = 36;
     const invBlockWidth = 150;
     let nameX = left;
     if (logo) {
-      const logoWidth = logoHeight * LOGO_ASPECT;
+      const size = logoSize(logo);
+      const logoWidth = logoHeight * (size ? size.width / size.height : LOGO_ASPECT);
       try {
         doc.image(logo, left, y0 + 2, { height: logoHeight });
         nameX = left + logoWidth + 12;
@@ -530,6 +562,7 @@ module.exports = {
   // exported for tests and for the amount-due statement (shared layout)
   loadLogo,
   loadSignature,
+  logoSize,
   rule,
   labelValue,
   mk,

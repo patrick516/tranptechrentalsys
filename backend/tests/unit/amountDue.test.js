@@ -1,11 +1,16 @@
-// Unit tests for the amount-due statement's manual broken-chairs logic:
-// normalization, the "client pays vs client replaces" maths, the prefilled
-// texts, and the PDF render (with and without the broken-chairs section).
+// Unit tests for the amount-due statement: damage-row normalisation and
+// summaries, the prefilled texts (damage & repairs + payments received) and
+// the PDF render (plain, with charged damage rows, client-replaces only).
 import { describe, it, expect } from "vitest";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-const { normalizeBroken } = require("../../src/services/amountDue");
+const {
+  normalizeDamageItems,
+  summarizeDamage,
+  damageItemLabel,
+} = require("../../src/services/damage.service");
+const { buildPaymentList } = require("../../src/services/amountDue");
 const {
   buildAmountDueShareTexts,
   getPaymentMethodsLabel,
@@ -22,53 +27,127 @@ const baseSummary = {
   customer,
   asOf: "2026-12-02",
   amountDue: 38000,
+  withoutDamage: 38000,
+  total: 38000,
   charges: 38000,
   credits: 0,
   payments: 0,
+  paymentList: [],
+  damage: summarizeDamage([]),
   businessName: "TranpTech Chair Rentals",
   phone: "+265995049331",
   openBookings: [],
 };
 
-describe("normalizeBroken", () => {
-  it("returns null when no broken chairs are given", () => {
-    expect(normalizeBroken()).toBeNull();
-    expect(normalizeBroken({})).toBeNull();
-    expect(normalizeBroken({ brokenQty: 0 })).toBeNull();
-    expect(normalizeBroken({ brokenQty: -3 })).toBeNull();
+describe("normalizeDamageItems", () => {
+  it("returns an empty list for garbage input", () => {
+    expect(normalizeDamageItems()).toEqual([]);
+    expect(normalizeDamageItems(null)).toEqual([]);
+    expect(normalizeDamageItems("nope")).toEqual([]);
+    expect(normalizeDamageItems([{}])).toEqual([]);
+    expect(normalizeDamageItems([{ kind: "BOOM" }])).toEqual([]);
+    expect(normalizeDamageItems([{ kind: "BROKEN", qty: 0 }])).toEqual([]);
+    expect(normalizeDamageItems([{ kind: "BROKEN", qty: -3 }])).toEqual([]);
   });
 
-  it("charges qty × price when the client pays (default settlement)", () => {
-    const broken = normalizeBroken({ brokenQty: 3, brokenPrice: 4000 });
-    expect(broken).toEqual({
-      qty: 3,
-      pricePerChair: 4000,
-      settlement: "PAYS",
-      amount: 12000,
-      charge: 12000,
-    });
+  it("charges qty × unitPrice and defaults to PAYS", () => {
+    expect(
+      normalizeDamageItems([{ kind: "BROKEN", qty: 4, unitPrice: 22000 }]),
+    ).toEqual([
+      { kind: "BROKEN", qty: 4, unitPrice: 22000, settlement: "PAYS", note: "" },
+    ]);
   });
 
-  it("drops the whole amount when the client replaces the chairs", () => {
-    const broken = normalizeBroken({
-      brokenQty: 3,
-      brokenPrice: 4000,
+  it("keeps REPLACES, rounds prices and accepts numeric strings", () => {
+    const [row] = normalizeDamageItems([
+      {
+        kind: "CRACKED",
+        qty: "2",
+        unitPrice: "5000.6",
+        settlement: "REPLACES",
+        note: "  cracked backs  ",
+      },
+    ]);
+    expect(row).toEqual({
+      kind: "CRACKED",
+      qty: 2,
+      unitPrice: 5001,
       settlement: "REPLACES",
+      note: "cracked backs",
     });
-    expect(broken.amount).toBe(12000);
-    expect(broken.charge).toBe(0);
-    expect(broken.settlement).toBe("REPLACES");
   });
 
-  it("accepts numeric strings from query params and rounds the price", () => {
-    const broken = normalizeBroken({
-      brokenQty: "2",
-      brokenPrice: "4500.6",
+  it("echoes a real item id so an edit updates the same row", () => {
+    const id = "653f00000000000000000001";
+    const [row] = normalizeDamageItems([
+      { _id: id, kind: "BROKEN", qty: 1, unitPrice: 1000 },
+    ]);
+    expect(row._id).toBe(id);
+    // …but a malformed id starts a fresh row instead of crashing mongoose.
+    const [bad] = normalizeDamageItems([
+      { _id: "not-an-objectid", kind: "BROKEN", qty: 1, unitPrice: 1000 },
+    ]);
+    expect(bad._id).toBeUndefined();
+  });
+});
+
+describe("summarizeDamage", () => {
+  const assessments = [
+    {
+      bookingId: "b1",
+      items: [
+        { _id: "i1", kind: "BROKEN", qty: 4, unitPrice: 22000, settlement: "PAYS" },
+        { _id: "i2", kind: "CRACKED", qty: 2, unitPrice: 5000, settlement: "PAYS" },
+        { _id: "i3", kind: "BROKEN", qty: 3, unitPrice: 22000, settlement: "REPLACES" },
+      ],
+    },
+  ];
+
+  it("sums only PAYS rows into the charge and tags booking codes", () => {
+    const summary = summarizeDamage(assessments, { b1: "B-0002" });
+    expect(summary.charge).toBe(4 * 22000 + 2 * 5000);
+    expect(summary.total).toBe(summary.charge + 3 * 22000);
+    expect(summary.rowCount).toBe(3);
+    expect(summary.replaceQty).toBe(3);
+    expect(summary.qtyByKind).toEqual({ BROKEN: 7, CRACKED: 2, LOST: 0 });
+    expect(summary.lines[0]).toMatchObject({
+      bookingCode: "B-0002",
+      kind: "BROKEN",
+      qty: 4,
+      unitPrice: 22000,
       settlement: "PAYS",
+      amount: 88000,
+      charge: 88000,
     });
-    expect(broken.qty).toBe(2);
-    expect(broken.pricePerChair).toBe(4501);
-    expect(broken.charge).toBe(9002);
+    expect(summary.lines[2].charge).toBe(0);
+  });
+
+  it("handles no assessments at all", () => {
+    expect(summarizeDamage(null)).toMatchObject({
+      lines: [],
+      charge: 0,
+      rowCount: 0,
+    });
+  });
+
+  it("labels rows the way the statement reads them", () => {
+    expect(damageItemLabel({ kind: "BROKEN", qty: 4 })).toBe("4 broken chairs");
+    expect(damageItemLabel({ kind: "CRACKED", qty: 1 })).toBe("1 cracked chair");
+    expect(damageItemLabel({ kind: "LOST", qty: 3 })).toBe("3 lost chairs");
+  });
+});
+
+describe("buildPaymentList", () => {
+  it("keeps confirmed payments newest first, drops void ones", () => {
+    const list = buildPaymentList([
+      { status: "CONFIRMED", paidDate: "2026-12-01", method: "CASH", amount: 10000 },
+      { status: "VOID", paidDate: "2026-12-03", method: "CASH", amount: 99999 },
+      { status: "CONFIRMED", paidDate: "2026-12-05", method: "AIRTEL_MONEY", amount: 50000, reference: "MP123" },
+    ]);
+    expect(list).toEqual([
+      { paidDate: "2026-12-05", method: "Airtel Money", amount: 50000, reference: "MP123" },
+      { paidDate: "2026-12-01", method: "Cash", amount: 10000, reference: "" },
+    ]);
   });
 });
 
@@ -80,52 +159,81 @@ describe("buildAmountDueShareTexts", () => {
     charges: 38000,
   };
 
-  it("keeps the plain amount-due wording when no broken chairs are included", () => {
+  it("keeps the plain amount-due wording when there is no damage", () => {
     const texts = buildAmountDueShareTexts(args);
     expect(texts.message).toContain(
       "your amount due as of 2026-12-02 is MK 38,000",
     );
     expect(texts.message).not.toContain("broken");
-    expect(texts.emailBody).not.toContain("TOTAL DUE");
+    expect(texts.emailBody).not.toContain("Damage & repairs");
     expect(texts.emailBody).toContain("AMOUNT DUE:             MK 38,000");
   });
 
-  it("quotes the combined total when the client pays for broken chairs", () => {
-    const broken = normalizeBroken({ brokenQty: 3, brokenPrice: 4000 });
+  it("quotes the payments received so far alongside the balance", () => {
     const texts = buildAmountDueShareTexts({
       ...args,
-      total: 38000 + broken.charge,
-      broken,
+      payments: 15000,
+      paymentList: [
+        { paidDate: "2026-12-01", method: "Cash", amount: 15000, reference: "" },
+      ],
     });
-    expect(texts.message).toContain(
-      "your amount due as of 2026-12-02 is MK 38,000 without broken chairs, or MK 50,000 with 3 broken chairs included (3 × MK 4,000 = MK 12,000)",
+    expect(texts.message).toContain("Payments received so far: MK 15,000.");
+    expect(texts.emailBody).toContain("Payments received:      MK 15,000");
+    expect(texts.emailBody).toContain("2026-12-01 · Cash · MK 15,000");
+  });
+
+  it("breaks the charged damage down inside one total", () => {
+    const damage = summarizeDamage(
+      [
+        {
+          bookingId: "b1",
+          items: [
+            { _id: "i1", kind: "BROKEN", qty: 4, unitPrice: 22000, settlement: "PAYS" },
+            { _id: "i2", kind: "CRACKED", qty: 2, unitPrice: 5000, settlement: "PAYS" },
+          ],
+        },
+      ],
+      { b1: "B-0002" },
     );
-    expect(texts.emailBody).toContain("AMOUNT DUE:             MK 38,000");
+    const texts = buildAmountDueShareTexts({
+      ...args,
+      amountDue: 38000 + damage.charge,
+      total: 38000 + damage.charge,
+      withoutDamage: 38000,
+      damage,
+    });
+    expect(texts.message).toContain("your amount due as of 2026-12-02 is MK 136,000");
+    expect(texts.message).toContain(
+      "this includes MK 98,000 for 4 broken chairs (MK 88,000) and 2 cracked chairs (MK 10,000)",
+    );
+    expect(texts.emailBody).toContain("AMOUNT DUE:             MK 136,000");
     expect(texts.emailBody).toContain(
-      "Broken chairs (3): MK 12,000  (3 × MK 4,000)",
+      "4 broken chairs: MK 88,000  (4 × MK 22,000)  [B-0002]",
     );
-    expect(texts.emailBody).toContain("TOTAL WITH BROKEN CHAIRS: MK 50,000");
+    expect(texts.emailBody).toContain(
+      "2 cracked chairs (repair): MK 10,000  (2 × MK 5,000)  [B-0002]",
+    );
+    expect(texts.emailBody).toContain("Without damage & repairs: MK 38,000");
   });
 
-  it("shows the chairs as not charged when the client replaces them", () => {
-    const broken = normalizeBroken({
-      brokenQty: 3,
-      brokenPrice: 4000,
-      settlement: "REPLACES",
-    });
+  it("shows client-replaces rows as not charged", () => {
+    const damage = summarizeDamage([
+      {
+        bookingId: "b1",
+        items: [
+          { _id: "i1", kind: "BROKEN", qty: 3, unitPrice: 4000, settlement: "REPLACES" },
+        ],
+      },
+    ]);
     const texts = buildAmountDueShareTexts({
       ...args,
-      total: 38000 + broken.charge,
-      broken,
+      total: 38000,
+      damage,
     });
-    expect(texts.message).toContain(
-      "your amount due as of 2026-12-02 is MK 38,000",
-    );
     expect(texts.message).toContain(
       "3 broken chairs to be replaced by you — not charged",
     );
     expect(texts.emailBody).toContain("replaced by the client — not charged");
-    expect(texts.emailBody).toContain("TOTAL DUE:              MK 38,000");
   });
 });
 
@@ -216,42 +324,75 @@ describe("payment helpers from settings", () => {
 });
 
 describe("Amount-due PDF", () => {
-  it("renders a real PDF without broken chairs", async () => {
+  it("renders a real PDF without damage rows", async () => {
     const buffer = await generateAmountDuePdfBuffer({
       ...baseSummary,
-      broken: null,
+      damage: summarizeDamage([]),
       total: 38000,
     });
     expect(Buffer.isBuffer(buffer)).toBe(true);
     expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
     expect(buffer.toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);
     // pdfkit compresses content streams, so assert on the Info dictionary
-    // (uncompressed) — the title stays "Amount due" without broken chairs.
+    // (uncompressed) — the title stays "Amount due" with no damage rows.
     expect(buffer.toString("latin1")).toContain("Amount due 2026-12-02");
     expect(buffer.toString("latin1")).not.toContain("Total due 2026-12-02");
   });
 
-  it("renders a single-page PDF with the broken-chairs section and total", async () => {
-    const broken = normalizeBroken({ brokenQty: 3, brokenPrice: 4000 });
+  it("renders a single-page PDF with charged damage rows and the total", async () => {
+    const damage = summarizeDamage(
+      [
+        {
+          bookingId: "b1",
+          items: [
+            { _id: "i1", kind: "BROKEN", qty: 4, unitPrice: 22000, settlement: "PAYS" },
+            { _id: "i2", kind: "CRACKED", qty: 2, unitPrice: 5000, settlement: "PAYS" },
+          ],
+        },
+      ],
+      { b1: "B-0002" },
+    );
     const buffer = await generateAmountDuePdfBuffer({
       ...baseSummary,
-      broken,
-      total: 38000 + broken.charge,
+      damage,
+      amountDue: 38000 + damage.charge,
+      withoutDamage: 38000,
+      total: 38000 + damage.charge,
     });
     expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
     expect(buffer.toString("latin1")).toContain("Total due 2026-12-02");
+    expect(buffer.toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);
   });
 
   it("renders when the client replaces the chairs (charge = 0)", async () => {
-    const broken = normalizeBroken({
-      brokenQty: 3,
-      brokenPrice: 4000,
-      settlement: "REPLACES",
-    });
+    const damage = summarizeDamage([
+      {
+        bookingId: "b1",
+        items: [
+          { _id: "i1", kind: "BROKEN", qty: 3, unitPrice: 4000, settlement: "REPLACES" },
+        ],
+      },
+    ]);
     const buffer = await generateAmountDuePdfBuffer({
       ...baseSummary,
-      broken,
+      damage,
       total: 38000,
+    });
+    expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
+    expect(buffer.toString("latin1")).toContain("Total due 2026-12-02");
+    expect(buffer.toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);
+  });
+
+  it("renders with a payments-received list", async () => {
+    const buffer = await generateAmountDuePdfBuffer({
+      ...baseSummary,
+      payments: 70000,
+      paymentList: [
+        { paidDate: "2026-12-05", method: "Airtel Money", amount: 50000, reference: "MP1" },
+        { paidDate: "2026-12-01", method: "Cash", amount: 20000, reference: "" },
+      ],
+      amountDue: 0,
+      total: 0,
     });
     expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
     expect(buffer.toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);

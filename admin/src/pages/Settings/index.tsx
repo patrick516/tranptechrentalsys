@@ -35,6 +35,8 @@ interface SettingsData {
   ratePerChairPerDay: number;
   lateFeePerDay: number;
   graceDays: number;
+  brokenChairPriceDefault: number;
+  repairCostPerChairDefault: number;
   smsDailyCap: number;
   smsMode: "live" | "log";
   paymentMethods: PaymentMethods;
@@ -48,6 +50,8 @@ const DEFAULTS: SettingsData = {
   ratePerChairPerDay: 400,
   lateFeePerDay: 2000,
   graceDays: 0,
+  brokenChairPriceDefault: 0,
+  repairCostPerChairDefault: 0,
   smsDailyCap: 100,
   smsMode: "log",
   paymentMethods: {
@@ -149,6 +153,18 @@ function toRows(s: SettingsData): SettingRow[] {
       group: "Pricing",
       label: "Grace days",
       value: `${s.graceDays} ${s.graceDays === 1 ? "day" : "days"}`,
+    },
+    {
+      key: "brokenPrice",
+      group: "Pricing",
+      label: "Broken chair price (default)",
+      value: s.brokenChairPriceDefault > 0 ? formatMK(s.brokenChairPriceDefault) : "Not set — type per assessment",
+    },
+    {
+      key: "repairCost",
+      group: "Pricing",
+      label: "Repair cost / cracked chair",
+      value: s.repairCostPerChairDefault > 0 ? formatMK(s.repairCostPerChairDefault) : "Not set — type per assessment",
     },
     {
       key: "smsCap",
@@ -264,6 +280,8 @@ export default function SettingsPage() {
         ratePerChairPerDay: Number(form.ratePerChairPerDay),
         lateFeePerDay: Number(form.lateFeePerDay),
         graceDays: Number(form.graceDays),
+        brokenChairPriceDefault: Number(form.brokenChairPriceDefault),
+        repairCostPerChairDefault: Number(form.repairCostPerChairDefault),
         smsDailyCap: Number(form.smsDailyCap),
         smsMode: form.smsMode,
         paymentMethods: {
@@ -575,6 +593,38 @@ export default function SettingsPage() {
                     disabled={saving}
                     onChange={(e) => setForm({ ...form, graceDays: Number(e.target.value) })}
                   />
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="brokenPrice">Broken chair price (default)</Label>
+                  <Input
+                    id="brokenPrice"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={form.brokenChairPriceDefault}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, brokenChairPriceDefault: Number(e.target.value) })}
+                  />
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Prefills damage-assessment rows — override per booking.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="repairCost">Repair cost / cracked chair</Label>
+                  <Input
+                    id="repairCost"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={form.repairCostPerChairDefault}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, repairCostPerChairDefault: Number(e.target.value) })}
+                  />
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    What a cracked chair costs to repair.
+                  </p>
                 </div>
               </div>
             </Panel>

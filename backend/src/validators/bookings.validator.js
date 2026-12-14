@@ -44,10 +44,30 @@ const cancelBookingSchema = z.object({
   reason: z.string().trim().max(500).optional().default(""),
 });
 
+// One row of the damage assessment: broken/lost chairs carry a replacement
+// price, cracked chairs a repair cost; REPLACES rows are shown but never
+// charged. `_id` is echoed back by the portal so an edit updates the same
+// row (and its ledger entry) instead of creating a new one.
+const damageItemSchema = z.object({
+  _id: z.string().trim().max(40).optional(),
+  kind: z.enum(["BROKEN", "CRACKED", "LOST"]),
+  qty: z.number().int().min(1).max(10000),
+  unitPrice: z.number().int().min(0).max(100000000),
+  settlement: z.enum(["PAYS", "REPLACES"]).optional().default("PAYS"),
+  note: z.string().trim().max(300).optional().default(""),
+});
+
+// PUT /bookings/:id/damage — replace the whole assessment (empty = clear).
+const damageAssessmentSchema = z.object({
+  items: z.array(damageItemSchema).max(50).optional().default([]),
+});
+
 module.exports = {
   createBookingSchema,
   pickupBookingSchema,
   returnBookingSchema,
   extendBookingSchema,
   cancelBookingSchema,
+  damageItemSchema,
+  damageAssessmentSchema,
 };

@@ -12,7 +12,7 @@ function Centered({ children }: { children: React.ReactNode }) {
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center dark:bg-slate-950"
     >
       <img
-        src="/images/RentalsLogo.png"
+        src="/images/TranptechChairsLogo.png"
         alt=""
         width={120}
         height={60}

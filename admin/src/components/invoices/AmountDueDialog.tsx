@@ -1,8 +1,11 @@
 // Amount-due statement dialog: a snapshot of everything a customer owes as of
-// today (charges, credits, payments) with the generated PDF and prefilled
-// WhatsApp / email texts. Staff can edit the text, send it automatically, or
-// copy it and send from their own WhatsApp / mail app.
-import { useCallback, useEffect, useRef, useState } from "react";
+// today (charges, credits, payments received) with the generated PDF and
+// prefilled WhatsApp / email texts. Staff can edit the DAMAGE & REPAIRS rows
+// (broken / cracked / lost chairs — qty, replacement price or repair cost,
+// pay vs replace) right here: saving updates the ledger, so every total on
+// the statement recalculates immediately. Staff can also edit the text, send
+// it automatically, or copy it and send from their own WhatsApp / mail app.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,7 +14,10 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  Plus,
+  Save,
   Send,
+  X,
 } from "lucide-react";
 import { apiBlob, apiRequest } from "../../api/client";
 import { formatMK } from "../../lib/format";
@@ -26,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import SelectField from "../forms/SelectField";
 
 interface OpenBooking {
   code: string;
@@ -36,12 +43,45 @@ interface OpenBooking {
   venue: string;
 }
 
-interface BrokenChairs {
+type DamageKind = "BROKEN" | "CRACKED" | "LOST";
+type Settlement = "PAYS" | "REPLACES";
+
+interface DamageLine {
+  id: string;
+  bookingId: string;
+  bookingCode: string;
+  kind: DamageKind;
   qty: number;
-  pricePerChair: number;
-  settlement: "PAYS" | "REPLACES";
+  unitPrice: number;
+  settlement: Settlement;
   amount: number;
   charge: number;
+  note: string;
+}
+
+interface DamageSummary {
+  lines: DamageLine[];
+  charge: number;
+  total: number;
+  qtyByKind: Record<string, number>;
+  replaceQty: number;
+  rowCount: number;
+}
+
+interface PaymentItem {
+  paidDate: string;
+  method: string;
+  amount: number;
+  reference: string;
+}
+
+interface AssessableBooking {
+  _id: string;
+  code: string;
+  status: string;
+  qty: number;
+  startDate: string;
+  endDate: string;
 }
 
 interface AmountDueData {
@@ -54,12 +94,16 @@ interface AmountDueData {
   };
   asOf: string;
   amountDue: number;
-  broken: BrokenChairs | null;
+  damage: DamageSummary;
+  withoutDamage: number;
   total: number;
   charges: number;
   credits: number;
   payments: number;
+  paymentList: PaymentItem[];
   openBookings: OpenBooking[];
+  assessableBookings: AssessableBooking[];
+  damageDefaults: { brokenPrice: number; repairCost: number };
   businessName: string;
   phone: string;
   waLink: string;
@@ -103,6 +147,17 @@ const REASON_LABELS: Record<string, string> = {
   REQUEST_FAILED: "The share request failed.",
 };
 
+const KIND_OPTIONS: { value: DamageKind; label: string }[] = [
+  { value: "BROKEN", label: "Broken — replace (client pays)" },
+  { value: "CRACKED", label: "Cracked — repair (client pays)" },
+  { value: "LOST", label: "Lost / unreturned — replace" },
+];
+
+const SETTLEMENT_OPTIONS = [
+  { value: "PAYS", label: "Client pays" },
+  { value: "REPLACES", label: "Client replaces" },
+];
+
 function bookingLine(b: OpenBooking): string {
   const days =
     b.startDate && b.endDate ? `${b.startDate} – ${b.endDate}` : b.startDate;
@@ -110,20 +165,40 @@ function bookingLine(b: OpenBooking): string {
   return `${b.code} (${days}, ${b.qty} chairs${venue})`;
 }
 
-// Read the broken-chairs form: only a complete, valid pair (qty ≥ 1 and a
-// price ≥ 0) counts — otherwise the statement stays a plain amount due.
-function parseBroken(
-  on: boolean,
-  qtyStr: string,
-  priceStr: string,
-): { qty: number; price: number } | null {
-  if (!on) return null;
-  if (qtyStr.trim() === "" || priceStr.trim() === "") return null;
-  const qty = Number(qtyStr);
-  const price = Number(priceStr);
-  if (!Number.isInteger(qty) || qty < 1) return null;
-  if (!Number.isFinite(price) || price < 0) return null;
-  return { qty, price: Math.round(price) };
+/** Editable row state — qty/price stay strings so typing works naturally. */
+interface DamageRow {
+  id?: string;
+  kind: DamageKind;
+  qty: string;
+  unitPrice: string;
+  settlement: Settlement;
+}
+
+function toRow(line: DamageLine): DamageRow {
+  return {
+    id: line.id || undefined,
+    kind: line.kind,
+    qty: String(line.qty),
+    unitPrice: String(line.unitPrice),
+    settlement: line.settlement,
+  };
+}
+
+function defaultRow(kind: DamageKind, defaults: { brokenPrice: number; repairCost: number }): DamageRow {
+  return {
+    kind,
+    qty: "1",
+    unitPrice: String(kind === "CRACKED" ? defaults.repairCost : defaults.brokenPrice),
+    settlement: "PAYS",
+  };
+}
+
+function rowInvalid(row: DamageRow): boolean {
+  const qty = Number(row.qty);
+  const price = Number(row.unitPrice);
+  if (!Number.isInteger(qty) || qty < 1) return true;
+  if (row.unitPrice.trim() === "" || !Number.isFinite(price) || price < 0) return true;
+  return false;
 }
 
 export default function AmountDueDialog({
@@ -135,6 +210,8 @@ export default function AmountDueDialog({
   const [blob, setBlob] = useState<Blob | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // Bumped after a damage save so the summary + PDF reload together.
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [share, setShare] = useState<ShareResult | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -150,10 +227,16 @@ export default function AmountDueDialog({
     ok: boolean;
     text: string;
   } | null>(null);
-  const [brokenOn, setBrokenOn] = useState(false);
-  const [brokenQty, setBrokenQty] = useState("");
-  const [brokenPrice, setBrokenPrice] = useState("");
-  const [settlement, setSettlement] = useState<"PAYS" | "REPLACES">("PAYS");
+
+  // Damage & repairs editor: draft rows override the server rows until the
+  // draft is discarded (booking switch / successful save / reload).
+  const [damageBookingId, setDamageBookingId] = useState("");
+  const [draftRows, setDraftRows] = useState<DamageRow[] | null>(null);
+  const [savingDamage, setSavingDamage] = useState(false);
+  const [damageStatus, setDamageStatus] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const editedRef = useRef({
     message: false,
@@ -161,13 +244,52 @@ export default function AmountDueDialog({
     emailBody: false,
   });
 
-  const brokenNow = parseBroken(brokenOn, brokenQty, brokenPrice);
-  const brokenCharge = brokenNow
-    ? settlement === "PAYS"
-      ? brokenNow.qty * brokenNow.price
-      : 0
-    : 0;
-  const totalNow = (data?.amountDue ?? 0) + brokenCharge;
+  const damageLines = data?.damage?.lines ?? [];
+  const serverRows = useMemo(
+    () =>
+      damageLines
+        .filter((l) => l.bookingId === damageBookingId)
+        .map(toRow),
+    [damageLines, damageBookingId],
+  );
+  const rows = draftRows ?? serverRows;
+  const rowsDirty = draftRows !== null;
+  const rowsInvalid = rows.some(rowInvalid);
+  const canSaveDamage =
+    Boolean(damageBookingId) && !rowsInvalid && !savingDamage;
+
+  // Bookings that can carry damage rows: open + returned ones, plus any
+  // booking that already has rows (even if it fell out of the recent window).
+  const damageBookings = useMemo(() => {
+    const list = [...(data?.assessableBookings ?? [])];
+    const seen = new Set(list.map((b) => b._id));
+    for (const line of damageLines) {
+      if (line.bookingId && !seen.has(line.bookingId)) {
+        seen.add(line.bookingId);
+        list.push({
+          _id: line.bookingId,
+          code: line.bookingCode || "?",
+          status: "",
+          qty: 0,
+          startDate: "",
+          endDate: "",
+        });
+      }
+    }
+    return list;
+  }, [data, damageLines]);
+
+  // Pick a sensible booking for the editor: keep the selection when it is
+  // still valid, otherwise a booking that already has rows, otherwise the
+  // most recent assessable booking.
+  useEffect(() => {
+    if (!data) return;
+    const ids = new Set(damageBookings.map((b) => b._id));
+    if (damageBookingId && ids.has(damageBookingId)) return;
+    const withRows = damageLines[0]?.bookingId || "";
+    setDamageBookingId(withRows || damageBookings[0]?._id || "");
+    setDraftRows(null);
+  }, [data, damageBookings, damageLines, damageBookingId]);
 
   const doShare = useCallback(async () => {
     if (!customerId) return;
@@ -180,13 +302,6 @@ export default function AmountDueDialog({
           body: {
             phone: phoneInput.trim(),
             message: message.trim(),
-            ...(brokenNow
-              ? {
-                  brokenQty: brokenNow.qty,
-                  brokenPrice: brokenNow.price,
-                  settlement,
-                }
-              : {}),
           },
         },
       );
@@ -218,31 +333,9 @@ export default function AmountDueDialog({
     } finally {
       setSharing(false);
     }
-  }, [
-    customerId,
-    phoneInput,
-    message,
-    emailSubject,
-    emailBody,
-    data,
-    brokenNow,
-    settlement,
-  ]);
+  }, [customerId, phoneInput, message, emailSubject, emailBody, data]);
 
-  // Debounced query string for the broken-chairs block: the summary, PDF and
-  // prefilled texts all follow the form once typing pauses. "" = plain
-  // amount due (the section disappears from the document entirely).
-  const brokenQsTarget = brokenNow
-    ? `?brokenQty=${brokenNow.qty}&brokenPrice=${brokenNow.price}&settlement=${settlement}`
-    : "";
-  const [brokenQs, setBrokenQs] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setBrokenQs(brokenQsTarget), 350);
-    return () => window.clearTimeout(timer);
-  }, [brokenQsTarget]);
-
-  // Reset everything when a different customer is opened (independent of the
-  // broken-chairs query, which changes far more often).
+  // Reset everything when a different customer is opened.
   useEffect(() => {
     editedRef.current = {
       message: false,
@@ -256,11 +349,10 @@ export default function AmountDueDialog({
     setEmailInput("");
     setEmailStatus(null);
     setError("");
-    setBrokenOn(false);
-    setBrokenQty("");
-    setBrokenPrice("");
-    setSettlement("PAYS");
-    setBrokenQs("");
+    setDamageBookingId("");
+    setDraftRows(null);
+    setDamageStatus(null);
+    setReloadKey(0);
     if (!customerId) {
       setData(null);
       setUrl(null);
@@ -272,8 +364,8 @@ export default function AmountDueDialog({
     }
   }, [customerId]);
 
-  // Load the summary + PDF; re-runs when the debounced broken-chairs query
-  // changes so the statement always matches what the form shows.
+  // Load the summary + PDF; re-runs when the customer changes or after a
+  // damage save (reloadKey) so the statement always matches the rows.
   useEffect(() => {
     if (!customerId) return;
     let cancelled = false;
@@ -285,9 +377,9 @@ export default function AmountDueDialog({
       try {
         const [summary, pdf] = await Promise.all([
           apiRequest<{ data: AmountDueData }>(
-            `/invoices/amount-due/${customerId}${brokenQs}`,
+            `/invoices/amount-due/${customerId}`,
           ),
-          apiBlob(`/invoices/amount-due/${customerId}/pdf${brokenQs}`),
+          apiBlob(`/invoices/amount-due/${customerId}/pdf`),
         ]);
         if (cancelled) return;
         setData(summary.data);
@@ -320,7 +412,81 @@ export default function AmountDueDialog({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [customerId, brokenQs]);
+  }, [customerId, reloadKey]);
+
+  function updateRow(index: number, patch: Partial<DamageRow>) {
+    setDraftRows((prev) => {
+      const base = prev ?? serverRows;
+      return base.map((row, i) => {
+        if (i !== index) return row;
+        const next = { ...row, ...patch };
+        // Switching kind re-points the price at that kind's default — but
+        // only while the price is still untouched (0 / empty).
+        if (
+          patch.kind &&
+          patch.kind !== row.kind &&
+          (row.unitPrice.trim() === "" || Number(row.unitPrice) === 0)
+        ) {
+          const defaults = data?.damageDefaults;
+          if (defaults) {
+            next.unitPrice = String(
+              patch.kind === "CRACKED" ? defaults.repairCost : defaults.brokenPrice,
+            );
+          }
+        }
+        return next;
+      });
+    });
+    setDamageStatus(null);
+  }
+
+  function addRow() {
+    const defaults = data?.damageDefaults ?? { brokenPrice: 0, repairCost: 0 };
+    setDraftRows((prev) => [...(prev ?? serverRows), defaultRow("BROKEN", defaults)]);
+    setDamageStatus(null);
+  }
+
+  function removeRow(index: number) {
+    setDraftRows((prev) =>
+      (prev ?? serverRows).filter((_, i) => i !== index),
+    );
+    setDamageStatus(null);
+  }
+
+  // Persist the rows: the backend mirrors them into the ledger, then the
+  // summary + PDF reload with the recalculated totals.
+  async function saveDamage() {
+    if (!damageBookingId || rowsInvalid || savingDamage) return;
+    setSavingDamage(true);
+    setDamageStatus(null);
+    try {
+      const items = rows.map((row) => ({
+        ...(row.id ? { _id: row.id } : {}),
+        kind: row.kind,
+        qty: Number(row.qty),
+        unitPrice: Math.round(Number(row.unitPrice)),
+        settlement: row.settlement,
+        note: "",
+      }));
+      await apiRequest(`/bookings/${damageBookingId}/damage`, {
+        method: "PUT",
+        body: { items },
+      });
+      setDraftRows(null);
+      setDamageStatus({
+        ok: true,
+        text: "Saved — the statement, balances and PDF were recalculated.",
+      });
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setDamageStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : "Could not save the rows",
+      });
+    } finally {
+      setSavingDamage(false);
+    }
+  }
 
   async function copyPdf() {
     if (!blob) return;
@@ -361,13 +527,6 @@ export default function AmountDueDialog({
           to: emailInput.trim(),
           subject: emailSubject.trim(),
           body: emailBody.trim(),
-          ...(brokenNow
-            ? {
-                brokenQty: brokenNow.qty,
-                brokenPrice: brokenNow.price,
-                settlement,
-              }
-            : {}),
         },
       });
       setEmailStatus(
@@ -418,6 +577,8 @@ export default function AmountDueDialog({
 
   const canSend = Boolean(customerId) && !sharing;
   const owing = (data?.amountDue ?? 0) > 0;
+  const damageCharge = data?.damage?.charge ?? 0;
+  const damageRowCount = data?.damage?.rowCount ?? 0;
 
   return (
     <Dialog
@@ -457,51 +618,33 @@ export default function AmountDueDialog({
                 </div>
                 <div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Paid
+                    Paid so far
                   </p>
                   <p className="text-sm font-semibold tabular-nums">
                     {formatMK(data.payments)}
                   </p>
                 </div>
-                {brokenNow && settlement === "PAYS" ? (
-                  <div className="space-y-0.5">
+                <div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {owing || damageRowCount > 0 ? "Amount due" : "Balance"}
+                  </p>
+                  <p
+                    className={`text-sm font-bold tabular-nums ${
+                      owing || damageRowCount > 0
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-emerald-700 dark:text-emerald-400"
+                    }`}
+                  >
+                    {owing || damageRowCount > 0
+                      ? formatMK(data.total)
+                      : "Nothing owing"}
+                  </p>
+                  {damageCharge > 0 && (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Without broken chairs
+                      without damage {formatMK(data.withoutDamage)}
                     </p>
-                    <p className="text-sm font-semibold tabular-nums">
-                      {formatMK(data.amountDue)}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      With broken chairs
-                    </p>
-                    <p className="text-sm font-bold tabular-nums text-red-600 dark:text-red-400">
-                      {formatMK(totalNow)}
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {brokenNow
-                        ? "Total due"
-                        : owing
-                          ? "Amount due"
-                          : "Balance"}
-                    </p>
-                    <p
-                      className={`text-sm font-bold tabular-nums ${
-                        (brokenNow ? totalNow : owing ? data.amountDue : 0) > 0
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-emerald-700 dark:text-emerald-400"
-                      }`}
-                    >
-                      {brokenNow
-                        ? formatMK(totalNow)
-                        : owing
-                          ? formatMK(data.amountDue)
-                          : "Nothing owing"}
-                    </p>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {data.openBookings.length > 0 && (
@@ -511,83 +654,245 @@ export default function AmountDueDialog({
                 </p>
               )}
 
-              {/* Broken chairs: manual qty × price, only when the client
-                  actually broke chairs — hidden entirely otherwise. */}
+              {/* Damage & repairs: persisted rows per booking — saving them
+                  recalculates the statement, ledger and PDF automatically. */}
               <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-                <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={brokenOn}
-                    onChange={(e) => setBrokenOn(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 dark:border-slate-600"
-                  />
-                  Include broken chairs
-                </label>
-                {brokenOn && (
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="broken-qty">Chairs broken</Label>
-                      <Input
-                        id="broken-qty"
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        value={brokenQty}
-                        onChange={(e) => setBrokenQty(e.target.value)}
-                        placeholder="e.g. 3"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="broken-price">Price per chair (MK)</Label>
-                      <Input
-                        id="broken-price"
-                        type="number"
-                        min={0}
-                        step={1}
-                        inputMode="numeric"
-                        value={brokenPrice}
-                        onChange={(e) => setBrokenPrice(e.target.value)}
-                        placeholder="e.g. 4000"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Settlement</Label>
-                      <div className="flex flex-col gap-1.5 pt-1 text-sm">
-                        <label className="flex cursor-pointer items-center gap-2">
-                          <input
-                            type="radio"
-                            name="broken-settlement"
-                            checked={settlement === "PAYS"}
-                            onChange={() => setSettlement("PAYS")}
-                            className="h-4 w-4 accent-blue-600"
-                          />
-                          Client will pay for the chairs
-                        </label>
-                        <label className="flex cursor-pointer items-center gap-2">
-                          <input
-                            type="radio"
-                            name="broken-settlement"
-                            checked={settlement === "REPLACES"}
-                            onChange={() => setSettlement("REPLACES")}
-                            className="h-4 w-4 accent-blue-600"
-                          />
-                          Client will buy chairs on his own
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {brokenOn && (
-                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                    {brokenNow
-                      ? settlement === "PAYS"
-                        ? `Without broken chairs ${formatMK(data.amountDue)} · with ${brokenNow.qty} broken chair${brokenNow.qty === 1 ? "" : "s"} ${formatMK(totalNow)}. The PDF shows both.`
-                        : `Broken chairs not charged (the client replaces them) — total due ${formatMK(totalNow)}.`
-                      : "Enter the quantity and price to include broken chairs in the total."}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">Damage &amp; repairs</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {damageRowCount > 0
+                      ? `${formatMK(damageCharge)} charged · ${damageRowCount} row${damageRowCount === 1 ? "" : "s"}`
+                      : "No chairs assessed yet"}
                   </p>
+                </div>
+
+                {damageBookings.length === 0 ? (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    No bookings for this customer yet — record a booking (and
+                    its return) first, then assess broken or cracked chairs
+                    here.
+                  </p>
+                ) : (
+                  <>
+                    <div className="mt-3 max-w-md">
+                      <SelectField
+                        id="damage-booking"
+                        label="Booking"
+                        value={damageBookingId}
+                        disabled={savingDamage}
+                        onValueChange={(v) => {
+                          setDamageBookingId(v);
+                          setDraftRows(null);
+                          setDamageStatus(null);
+                        }}
+                        options={damageBookings.map((b) => ({
+                          value: b._id,
+                          label: b.code + (b.status ? ` · ${b.status}` : ""),
+                        }))}
+                      />
+                    </div>
+
+                    <div className="mt-3 space-y-2">
+                      {rows.length === 0 && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          No rows for this booking — add how many chairs are
+                          broken or cracked and what each one costs.
+                        </p>
+                      )}
+                      {rows.map((row, i) => {
+                        const invalid = rowInvalid(row);
+                        const amount =
+                          row.settlement === "PAYS" &&
+                          !invalid &&
+                          Number(row.qty) * Math.round(Number(row.unitPrice));
+                        return (
+                          <div
+                            key={row.id ?? `new-${i}`}
+                            className="grid grid-cols-2 gap-2 rounded-md border border-slate-200 p-2 dark:border-slate-700 sm:grid-cols-[1.6fr_0.6fr_0.9fr_1fr_auto_auto] sm:items-end"
+                          >
+                            <div className="space-y-1">
+                              <Label className="text-xs">Type</Label>
+                              <SelectField
+                                id={`damage-kind-${row.id ?? i}`}
+                                value={row.kind}
+                                disabled={savingDamage}
+                                onValueChange={(v) =>
+                                  updateRow(i, { kind: v as DamageKind })
+                                }
+                                options={KIND_OPTIONS}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Qty</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                step={1}
+                                inputMode="numeric"
+                                value={row.qty}
+                                disabled={savingDamage}
+                                onChange={(e) =>
+                                  updateRow(i, { qty: e.target.value })
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">
+                                {row.kind === "CRACKED"
+                                  ? "Repair cost"
+                                  : "Price each"}
+                              </Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                step={1}
+                                inputMode="numeric"
+                                value={row.unitPrice}
+                                disabled={savingDamage}
+                                onChange={(e) =>
+                                  updateRow(i, { unitPrice: e.target.value })
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Settlement</Label>
+                              <SelectField
+                                id={`damage-settlement-${row.id ?? i}`}
+                                value={row.settlement}
+                                disabled={savingDamage}
+                                onValueChange={(v) =>
+                                  updateRow(i, {
+                                    settlement: v as Settlement,
+                                  })
+                                }
+                                options={SETTLEMENT_OPTIONS}
+                              />
+                            </div>
+                            <div className="space-y-1 text-right">
+                              <Label className="text-xs">Line total</Label>
+                              <p
+                                className={`h-9 leading-9 text-sm font-semibold tabular-nums ${
+                                  invalid
+                                    ? "text-red-600 dark:text-red-400"
+                                    : "text-slate-700 dark:text-slate-200"
+                                }`}
+                              >
+                                {invalid
+                                  ? "check qty/price"
+                                  : row.settlement === "PAYS"
+                                    ? formatMK(amount || 0)
+                                    : "not charged"}
+                              </p>
+                            </div>
+                            <div className="flex items-end">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Remove row"
+                                disabled={savingDamage}
+                                onClick={() => removeRow(i)}
+                              >
+                                <X className="h-4 w-4" aria-hidden />
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={addRow}
+                        disabled={savingDamage}
+                      >
+                        <Plus aria-hidden />
+                        Add row
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void saveDamage()}
+                        disabled={!canSaveDamage}
+                      >
+                        {savingDamage ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <Save aria-hidden />
+                        )}
+                        {savingDamage ? "Saving…" : "Save & update totals"}
+                      </Button>
+                      {rowsDirty && !savingDamage && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setDraftRows(null);
+                            setDamageStatus(null);
+                          }}
+                        >
+                          Discard edits
+                        </Button>
+                      )}
+                      {damageStatus && (
+                        <p
+                          role="status"
+                          className={`text-xs ${
+                            damageStatus.ok
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {damageStatus.text}
+                        </p>
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                      {damageCharge > 0
+                        ? `Charged rows are already inside the amount due (${formatMK(
+                            damageCharge,
+                          )}). Change a qty or price, save, and every figure follows.`
+                        : "Rows the client replaces are shown but never charged. Prices come from Settings and can be overridden per row."}
+                    </p>
+                  </>
                 )}
               </div>
+
+              {/* Payments received so far — partial payments are normal. */}
+              {data.paymentList.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Payments received</p>
+                    <p className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                      {formatMK(data.payments)} so far
+                    </p>
+                  </div>
+                  <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.paymentList.map((p, i) => (
+                      <li
+                        key={`${p.paidDate}-${i}`}
+                        className="flex items-center justify-between py-1.5 text-xs"
+                      >
+                        <span className="text-slate-600 dark:text-slate-300">
+                          {p.paidDate}
+                          {p.method ? ` · ${p.method}` : ""}
+                          {p.reference ? ` · ${p.reference}` : ""}
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {formatMK(p.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Outstanding: {formatMK(data.total)}
+                  </p>
+                </div>
+              )}
             </>
           )}
 

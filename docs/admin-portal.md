@@ -156,11 +156,18 @@ business maths, it only renders.
   from the (possibly edited) message, and **Open email** opens a `mailto:`
   with the customer's address as recipient.
 - **`AmountDueDialog`** — statement of account for one customer: charged /
-  adjustments / paid / amount-due stat row, open-booking lines, phone field,
-  **Send on WhatsApp** (`POST /invoices/amount-due/:id/share` with the edited
-  message), copy PDF, open chat, email button, the same editable prefilled
-  texts, and the generated PDF (`GET /invoices/amount-due/:id/pdf`) inline.
-| **Settings** | Business name, rate/late fee/grace days, SMS cap and mode. |
+  adjustments / paid / amount-due stat row (with a **without damage &
+  repairs** sub-line), open-booking lines, phone field, **Send on WhatsApp**
+  (`POST /invoices/amount-due/:id/share` with the edited message), copy PDF,
+  open chat, email button, the same editable prefilled texts, and the
+  generated PDF (`GET /invoices/amount-due/:id/pdf`) inline. It also edits
+  the booking's **damage & repairs**: pick an assessable booking (open or
+  returned), add rows (broken / cracked / lost × qty × unit price +
+  `PAYS`/`REPLACES`), then **Save & update totals** (`PUT
+  /bookings/:id/damage`) — the server mirrors the rows into the ledger and
+  the dialog reloads with new totals. A **payments received** list shows the
+  recent receipts against the amount due.
+| **Settings** | Business name, rate/late fee/grace days, broken-chair price and repair-cost defaults (used by the return flow and the damage editor), SMS cap and mode. |
 | **Login** | email + password → `/auth/login`. |
 | **Register** | shown only when `GET /auth/setup` says the database has no users. Name, email, password (10+ chars) → `POST /auth/register`; the account is created as `ADMIN` and signed in automatically, and every other URL redirects here until it exists. |
 | **404** | unknown URL, link back to the dashboard. |

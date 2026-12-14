@@ -9,6 +9,7 @@ const { toBusinessDate, addBusinessDays } = require("../utils/dates");
 const { generateSequentialCode } = require("../utils/generateId");
 const { writeAuditLog } = require("../utils/audit");
 const { calcAvailabilityRange } = require("./stock");
+const { seedAssessmentFromReturn } = require("./damage.service");
 const {
   buildInitialHireEntries,
   buildExtensionHireEntries,
@@ -326,40 +327,14 @@ async function returnBooking(id, payload, user, req) {
     await StockMovement.insertMany(movementDocs);
   }
 
-  // Record ledger fees for lost or damaged chairs when fee per chair is specified
-  const feeEntries = [];
-  if (payload.qtyLost > 0 && payload.lossFeePerChair > 0) {
-    feeEntries.push({
-      bookingId: booking._id,
-      customerId: booking.customerId,
-      type: "LOSS_FEE",
-      date: returnDate,
-      dueDate: returnDate,
-      qty: payload.qtyLost,
-      unitAmount: payload.lossFeePerChair,
-      amount: payload.qtyLost * payload.lossFeePerChair,
-      description: `Loss fee for ${payload.qtyLost} chairs on ${booking.code}`,
-      source: "RETURN",
-      createdBy: user?._id || null,
-    });
-  }
-  if (payload.qtyDamaged > 0 && payload.damageFeePerChair > 0) {
-    feeEntries.push({
-      bookingId: booking._id,
-      customerId: booking.customerId,
-      type: "DAMAGE_FEE",
-      date: returnDate,
-      dueDate: returnDate,
-      qty: payload.qtyDamaged,
-      unitAmount: payload.damageFeePerChair,
-      amount: payload.qtyDamaged * payload.damageFeePerChair,
-      description: `Damage fee for ${payload.qtyDamaged} chairs on ${booking.code}`,
-      source: "RETURN",
-      createdBy: user?._id || null,
-    });
-  }
-  if (feeEntries.length > 0) {
-    await LedgerEntry.insertMany(feeEntries);
+  // Unreturned chairs become BROKEN rows (replacement price) and damaged
+  // chairs CRACKED rows (repair cost) on the booking's damage assessment.
+  // The service mirrors every chargeable row into the ledger, so the
+  // statement and all balances pick the figures up immediately — and staff
+  // can edit qty/prices later from the Amount-due dialog without anything
+  // being double-charged.
+  if (payload.qtyLost > 0 || payload.qtyDamaged > 0) {
+    await seedAssessmentFromReturn(booking, payload, user, req);
   }
 
   await writeAuditLog({

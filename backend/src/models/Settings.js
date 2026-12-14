@@ -11,6 +11,11 @@ const settingsSchema = new mongoose.Schema(
     ratePerChairPerDay: { type: Number, default: 400 },
     lateFeePerDay: { type: Number, default: 2000 },
     graceDays: { type: Number, default: 0 },
+    // Default prices the damage-assessment rows prefill with: the replacement
+    // price of a broken/lost chair and the repair cost of a cracked one.
+    // Staff can override them per row on every assessment.
+    brokenChairPriceDefault: { type: Number, default: 0, min: 0 },
+    repairCostPerChairDefault: { type: Number, default: 0, min: 0 },
     depositRequiredDefault: { type: Boolean, default: false },
     smsDailyCap: { type: Number, default: 100 },
     smsMode: { type: String, enum: ["live", "log"], default: "log" },

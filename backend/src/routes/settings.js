@@ -33,6 +33,9 @@ const updateSettingsSchema = z.object({
   ratePerChairPerDay: z.number().int().nonnegative().optional(),
   lateFeePerDay: z.number().int().nonnegative().optional(),
   graceDays: z.number().int().nonnegative().optional(),
+  // Damage-assessment row defaults (replacement price / repair cost).
+  brokenChairPriceDefault: z.number().int().nonnegative().optional(),
+  repairCostPerChairDefault: z.number().int().nonnegative().optional(),
   depositRequiredDefault: z.boolean().optional(),
   smsDailyCap: z.number().int().nonnegative().optional(),
   smsMode: z.enum(["live", "log"]).optional(),

@@ -77,12 +77,13 @@ from `ADMIN_SEED_EMAIL` plus sample data) — on a real install just use
 | `Booking` | code, dates, qty, `qtyOut`, status, rate snapshot, delivery/return detail |
 | `LedgerEntry` | every money movement: `HIRE`, `LATE_FEE`, `DAMAGE_FEE`, `LOSS_FEE`, `DEPOSIT`, `ADJUSTMENT` |
 | `Payment` | money received: amount, method, reference, `CONFIRMED`/`VOID` |
+| `DamageAssessment` | one per booking: damage rows (kind `BROKEN`/`CRACKED`/`LOST`, qty, unit price, `PAYS`/`REPLACES`) + edit history; every `PAYS` row is mirrored into the ledger under `DAMAGE:<assessment>:<item>` |
 | `StockMovement` | `PURCHASE`, `FOUND`, `REPAIRED`, `LOST`, `DAMAGED`, `WRITE_OFF` |
 | `Promise` | customer commitments: `PAYMENT`/`RETURN`, `PENDING`/`KEPT`/`BROKEN`/`CANCELLED` |
 | `Message` | outbound WhatsApp/SMS: template, body, status, retries |
 | `Document` | a stored file: folder path, kind, Cloudinary public id or local path |
 | `Interaction` | call/WhatsApp/visit log per customer |
-| `Settings` | rate per chair per day, late fee, grace days, SMS cap/mode, phone prefixes |
+| `Settings` | rate per chair per day, late fee, grace days, damage defaults (`brokenChairPriceDefault`, `repairCostPerChairDefault`), SMS cap/mode, phone prefixes, payment details |
 | `JobRun` | one row per daily job run — the idempotency guard |
 | `AuditLog` | who did what, when |
 
@@ -97,9 +98,9 @@ Base: `/api/v1`
 | `auth` | `GET /setup`, `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, `POST /change-password` |
 | `users` | `GET /`, `POST /`, `PATCH /:id/status` |
 | `customers` | `GET /`, `POST /`, `GET /:id`, `PATCH /:id`, `POST /:id/status`, `POST /:id/contacts`, `PATCH /:id/contacts/:contactId`, `DELETE /:id/contacts/:contactId`, `DELETE /:id` (ADMIN, archive) |
-| `bookings` | `GET /`, `POST /`, `GET /:id`, `POST /:id/pickup`, `POST /:id/return`, `POST /:id/extend`, `POST /:id/cancel` |
+| `bookings` | `GET /`, `POST /`, `GET /:id`, `GET /:id/damage` (assessment rows + price defaults), `PUT /:id/damage` (replace rows — ledger mirrors them), `POST /:id/pickup`, `POST /:id/return`, `POST /:id/extend`, `POST /:id/cancel` |
 | `payments` | `GET /`, `POST /` (also generates the invoice PDF — returns `{ data, invoice, invoiceError }`), `POST /:id/void` |
-| `invoices` | `GET /amount-due/:customerId` (summary + prefilled texts), `GET /amount-due/:customerId/pdf` (statement PDF), `POST /amount-due/:customerId/share` (ADMIN/STAFF), `POST /:documentId/share` — send an invoice PDF on WhatsApp (ADMIN/STAFF); always 200 with `delivered`, `reason`, `phone`, `waLink`, `message`/`emailSubject`/`emailBody`/`emailLink`/`emailTo` fallback |
+| `invoices` | `GET /amount-due/:customerId` (summary incl. damage rows + payments received + prefilled texts), `GET /amount-due/:customerId/pdf` (statement PDF), `POST /amount-due/:customerId/share` (ADMIN/STAFF), `POST /amount-due/:customerId/email`, `POST /:documentId/share` — send an invoice PDF on WhatsApp (ADMIN/STAFF); always 200 with `delivered`, `reason`, `phone`, `waLink`, `message`/`emailSubject`/`emailBody`/`emailLink`/`emailTo` fallback |
 | `ledger` | `GET /`, `POST /adjustments`, `POST /:id/void` |
 | `promises` | `GET /`, `POST /`, `PATCH /:id/status` |
 | `interactions` | `GET /`, `POST /` |
@@ -152,7 +153,8 @@ returns the numbers. That is what the tests exercise.
   `ADJUSTMENT` (negative = waiver).
 - Every system-generated entry carries an `idempotencyKey`
   (e.g. `HIRE:bookingId:2026-11-21` with a unique sparse index) so a job re-run cannot
-  double-charge (spec G-11).
+  double-charge (spec G-11). Damage rows use `DAMAGE:<assessmentId>:<itemId>` —
+  editing a row updates that entry in place, deleting the row voids it.
 - Voiding keeps the row (`voidedAt`, `voidReason`, `voidedBy`) — history is never
   deleted.
 
@@ -265,8 +267,8 @@ payment is stored — a PDF failure never loses the payment, it comes back as
    `Settings.invoiceSeq` with an atomic `$inc` (`INV-0001`, `INV-0002`, …;
    timestamp fallback if settings are missing).
 2. **Render** — `generateInvoicePdfBuffer()` (pdfkit, A4, single page): logo
-   fetched once from the RentalsLogo URL (24 h cache, skipped offline/in
-   tests), the signature from `src/images/signature.png`, header, a
+   loaded from `src/images/TranptechChairsLogo.png` (the hosted copy on the
+   portal is a fallback), the signature from `src/images/signature.png`, header, a
    **BOOKING & RENTAL** block (code, rental period `start – end` using
    inclusive business days, chairs, rate, venue, status, pickup/returned),
    BILL TO / PAYMENT DETAILS (invoice number, payment date, method,
@@ -298,17 +300,33 @@ Texts come from `services/shareTexts.js#buildInvoiceShareTexts()`.
 **Amount due** (statement of account, `services/amountDue.js`):
 `GET /invoices/amount-due/:customerId` (ADMIN/STAFF/VIEWER) returns a snapshot
 of what the customer owes **as of today** — `charges` (positive non-voided
-ledger entries), `credits` (negative entries), `payments` (confirmed), and
-`amountDue` from the same `calcBalance()` maths the portal shows — plus
-`openBookings` (RESERVED/OUT, max 8), business/contact info and the prefilled
+ledger entries), `credits` (negative entries), `payments` (confirmed) with a
+`paymentList` of the recent receipts, and `amountDue` from the same
+`calcBalance()` maths the portal shows — plus `openBookings` (RESERVED/OUT,
+max 8), `assessableBookings` (open + returned, for the damage editor),
+`damageDefaults` (Settings prices), business/contact info and the prefilled
 texts from `buildAmountDueShareTexts()`. It is deliberately **not** called a
 quotation: the charges already exist and chairs may already be out.
+
+**Damage & repairs** (`services/damage.service.js`, model
+`DamageAssessment`): staff record how many chairs are broken / cracked / lost
+per booking, the replacement price or repair cost per row and whether the
+client `PAYS` or `REPLACES` them — from the Amount-due dialog or seeded
+automatically by `POST /bookings/:id/return` (unreturned → `BROKEN` × the
+`brokenChairPriceDefault`, damaged → `CRACKED` × `repairCostPerChairDefault`).
+Saving through `PUT /bookings/:id/damage` mirrors every chargeable row into
+the ledger under `DAMAGE:<assessmentId>:<itemId>` (edit updates the entry,
+delete voids it), so the statement total, the payments-page balance and the
+PDF all recalculate at once — no double entry anywhere. `REPLACES` rows are
+shown on the statement but never charged.
+
 `GET …/pdf` renders `services/exports/amountDuePdf.js` (single A4: header,
-customer, open bookings, breakdown, big AMOUNT DUE, settle note, footer).
+customer, open bookings, breakdown, **DAMAGE & REPAIRS** rows, **PAYMENTS
+RECEIVED**, WITHOUT DAMAGE & REPAIRS + TOTAL DUE, settle note, footer).
 `POST …/share` (ADMIN/STAFF, body `{ phone?, message? }`) sends that PDF on
 WhatsApp with the same always-200 payload/gates as invoice sharing, writes an
 `AMOUNT_DUE_SHARED` audit entry on success, and has **no dedupe** (staff may
-re-send a statement at any time).
+re-send a statement at any time). `POST …/email` attaches the same PDF.
 
 ## 11. Reports
 

@@ -24,7 +24,7 @@ export default function AuthShell({
       <aside className="hidden flex-col items-center justify-center border-r border-slate-200 bg-slate-50 px-12 py-10 dark:border-slate-800 dark:bg-slate-900 lg:flex">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
           <img
-            src="/images/RentalsLogo.png"
+            src="/images/TranptechChairsLogo.png"
             alt="TranpTech Rentals"
             className="h-32 w-auto xl:h-40"
           />
@@ -60,7 +60,7 @@ export default function AuthShell({
       <section className="flex items-center justify-center px-6 py-10 sm:px-10">
         <div className="w-full max-w-md">
           <img
-            src="/images/RentalsLogo.png"
+            src="/images/TranptechChairsLogo.png"
             alt="TranpTech Rentals"
             className="mx-auto mb-8 h-24 w-auto lg:hidden"
           />

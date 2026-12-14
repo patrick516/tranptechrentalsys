@@ -1,15 +1,19 @@
 // Amount due as of today: the whole figure a customer is supposed to pay
 // right now — every non-voided charge on the ledger minus confirmed payments
-// (the same maths as the portal's balance). The staff may optionally add a
-// manual broken-chairs amount (quantity × price typed in the dialog): when the
-// client pays for the broken chairs it joins the total, when he replaces them
-// himself the line is shown but contributes nothing.
+// (the same maths as the portal's balance).
+//
+// Damage & repairs live on the ledger too: each assessment row (broken /
+// cracked / lost chairs, replacement price or repair cost) is mirrored into a
+// DAMAGE/LOSS fee entry by services/damage.service.js, so this statement
+// simply reports the balance AND breaks the damage rows out for the client to
+// see — edit a row anywhere and every figure here follows automatically.
 const Customer = require("../models/Customer");
 const LedgerEntry = require("../models/LedgerEntry");
 const Payment = require("../models/Payment");
 const Booking = require("../models/Booking");
 const Settings = require("../models/Settings");
 const { calcPaymentsTotal, calcBalance } = require("./ledger.calc");
+const { getDamageForCustomer } = require("./damage.service");
 const { toBusinessDate } = require("../utils/dates");
 const { normalizePhone } = require("../utils/phone");
 const {
@@ -17,53 +21,60 @@ const {
   amountDueWaLink,
 } = require("./shareTexts");
 
-/**
- * Normalise the manual broken-chairs inputs (qty / price per chair /
- * settlement) coming from the request. Returns null when there is nothing to
- * include — the statement then shows the plain amount due with no
- * broken-chairs section at all.
- *
- * @param {{brokenQty?: unknown, brokenPrice?: unknown, settlement?: string}} input
- * @returns {null | {qty: number, pricePerChair: number, settlement: "PAYS"|"REPLACES", amount: number, charge: number}}
- */
-function normalizeBroken(input) {
-  const qty = Number(input?.brokenQty);
-  if (!Number.isFinite(qty) || qty < 1) return null;
-  const pricePerChair = Math.max(0, Math.round(Number(input?.brokenPrice) || 0));
-  const settlement = input?.settlement === "REPLACES" ? "REPLACES" : "PAYS";
-  const amount = Math.round(qty) * pricePerChair;
-  return {
-    qty: Math.round(qty),
-    pricePerChair,
-    settlement,
-    amount,
-    // The client replaces the chairs himself → the whole line drops out of
-    // the total (he provides them in kind instead of paying).
-    charge: settlement === "PAYS" ? amount : 0,
-  };
+const METHOD_LABELS = {
+  AIRTEL_MONEY: "Airtel Money",
+  MPAMBA: "Mpamba",
+  CASH: "Cash",
+  BANK: "Bank transfer",
+  OTHER: "Other",
+};
+
+/** Recent confirmed payments, newest first — the "paid so far" list. */
+function buildPaymentList(payments, limit = 6) {
+  return (payments || [])
+    .filter((p) => p.status !== "VOID")
+    .sort((a, b) => String(b.paidDate || "").localeCompare(String(a.paidDate || "")))
+    .slice(0, limit)
+    .map((p) => ({
+      paidDate: p.paidDate || "",
+      method: METHOD_LABELS[p.method] || p.method || "",
+      amount: Number(p.amount) || 0,
+      reference: p.reference || "",
+    }));
 }
 
 /**
  * @param {string} customerId
- * @param {object} [brokenInput] manual broken-chairs inputs from the request
  * @returns {Promise<object|null>} summary + prefilled texts, null if no customer
  */
-async function getAmountDue(customerId, brokenInput) {
+async function getAmountDue(customerId) {
   const customer = await Customer.findById(customerId).lean();
   if (!customer) return null;
 
-  const [entries, payments, bookings, settings] = await Promise.all([
-    LedgerEntry.find({ customerId: customer._id }).lean(),
-    Payment.find({ customerId: customer._id }).lean(),
-    Booking.find({
-      customerId: customer._id,
-      status: { $in: ["RESERVED", "OUT"] },
-    })
-      .sort({ startDate: 1 })
-      .limit(8)
-      .lean(),
-    Settings.findOne({ key: "default" }).lean(),
-  ]);
+  const [entries, payments, bookings, settings, damage, assessable] =
+    await Promise.all([
+      LedgerEntry.find({ customerId: customer._id }).lean(),
+      Payment.find({ customerId: customer._id }).lean(),
+      Booking.find({
+        customerId: customer._id,
+        status: { $in: ["RESERVED", "OUT"] },
+      })
+        .sort({ startDate: 1 })
+        .limit(8)
+        .lean(),
+      Settings.findOne({ key: "default" }).lean(),
+      getDamageForCustomer(customer._id),
+      // Bookings staff may attach damage rows to: open ones plus recently
+      // returned ones (broken chairs often surface after the return).
+      Booking.find({
+        customerId: customer._id,
+        status: { $in: ["RESERVED", "OUT", "RETURNED"] },
+      })
+        .sort({ startDate: -1 })
+        .limit(10)
+        .select("code status qty startDate endDate")
+        .lean(),
+    ]);
 
   const validEntries = entries.filter((e) => !e.voidedAt);
   const charges = validEntries
@@ -74,10 +85,12 @@ async function getAmountDue(customerId, brokenInput) {
     .reduce((sum, e) => sum + Number(e.amount), 0);
   const paymentsTotal = calcPaymentsTotal(payments);
   // Same number the portal shows everywhere (charges net of payments).
+  // Damage charges are already inside — they were posted when the rows were
+  // saved — so `total` never double-counts them.
   const amountDue = calcBalance(entries, payments);
-
-  const broken = normalizeBroken(brokenInput);
-  const total = amountDue + (broken ? broken.charge : 0);
+  const damageSummary = damage.summary;
+  const total = amountDue;
+  const withoutDamage = amountDue - damageSummary.charge;
 
   const asOf = toBusinessDate();
   const businessName = settings?.businessName || "TranpTech Chair Rentals";
@@ -88,15 +101,19 @@ async function getAmountDue(customerId, brokenInput) {
     null;
   const phone = normalizePhone(primary?.phone || "") || "";
 
+  const paymentList = buildPaymentList(payments);
+
   const texts = buildAmountDueShareTexts({
     customer,
     amountDue,
     total,
-    broken,
+    withoutDamage,
+    damage: damageSummary,
     asOf,
     charges,
     credits,
     payments: paymentsTotal,
+    paymentList,
     businessName,
     paymentMethods: settings?.paymentMethods,
     paymentNote: settings?.paymentNote,
@@ -112,11 +129,14 @@ async function getAmountDue(customerId, brokenInput) {
     },
     asOf,
     amountDue,
-    broken,
+    // Damage & repairs breakdown (already included in amountDue).
+    damage: damageSummary,
+    withoutDamage,
     total,
     charges,
     credits,
     payments: paymentsTotal,
+    paymentList,
     openBookings: bookings.map((b) => ({
       code: b.code,
       startDate: b.startDate,
@@ -125,6 +145,19 @@ async function getAmountDue(customerId, brokenInput) {
       qty: b.qty,
       venue: b.venue || "",
     })),
+    // Bookings the damage editor can target (open + returned).
+    assessableBookings: assessable.map((b) => ({
+      _id: String(b._id),
+      code: b.code,
+      status: b.status,
+      qty: b.qty,
+      startDate: b.startDate,
+      endDate: b.endDate,
+    })),
+    damageDefaults: {
+      brokenPrice: Number(settings?.brokenChairPriceDefault) || 0,
+      repairCost: Number(settings?.repairCostPerChairDefault) || 0,
+    },
     businessName,
     paymentMethods: settings?.paymentMethods || undefined,
     paymentNote: settings?.paymentNote ?? undefined,
@@ -134,4 +167,4 @@ async function getAmountDue(customerId, brokenInput) {
   };
 }
 
-module.exports = { getAmountDue, normalizeBroken };
+module.exports = { getAmountDue, buildPaymentList };

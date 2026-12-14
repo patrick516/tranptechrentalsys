@@ -2,6 +2,7 @@
 // always carry the same numbers as the generated documents. Every share
 // endpoint returns these alongside the wa.me / mailto links.
 const { buildWhatsAppLink } = require("./whatsapp/link");
+const { damageItemLabel } = require("./damage.service");
 
 const BUSINESS_DEFAULT = "TranpTech Chair Rentals";
 const PAYMENT_METHODS = "Airtel Money · Mpamba · Cash · Bank transfer";
@@ -128,18 +129,22 @@ function buildInvoiceShareTexts({
 }
 
 /** WhatsApp + email texts for the amount-due statement.
- *  When broken chairs are included the texts carry both figures: the plain
- *  amount due and the total the client is actually asked to settle.
+ *  Damage & repairs (broken / cracked / lost chairs) arrive as the summary
+ *  from services/damage.service.js — their charge is already inside
+ *  `amountDue`, so the texts quote one figure and then break the damage down.
+ *  Payments received so far are always quoted when any money has landed.
  *  Payment details and the pickup-payment note come from Settings. */
 function buildAmountDueShareTexts({
   customer,
   amountDue,
   total,
-  broken = null,
+  withoutDamage = null,
+  damage = null,
   asOf,
   charges = 0,
   credits = 0,
   payments = 0,
+  paymentList = null,
   businessName = BUSINESS_DEFAULT,
   paymentMethods = PAYMENT_METHODS_DEFAULT,
   paymentNote = PAYMENT_NOTE_DEFAULT,
@@ -156,30 +161,56 @@ function buildAmountDueShareTexts({
   const capitalizedNote = note
     ? note.charAt(0).toUpperCase() + note.slice(1)
     : "";
+  const paidPhrase =
+    payments > 0 ? `Payments received so far: ${mk(payments)}. ` : "";
+
+  // "4 broken chairs (MK 88,000) and 2 cracked chairs (MK 10,000)"
+  const chargeLines = (damage?.lines || []).filter((l) => l.charge > 0);
+  const chargePhrase = chargeLines
+    .map((l) => `${damageItemLabel(l)} (${mk(l.charge)})`)
+    .join(" and ");
+  const replaceQty = damage?.replaceQty || 0;
 
   let message;
-  if (broken && broken.settlement === "PAYS") {
-    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${due} without broken chairs, or ${grand} with ${broken.qty} broken chair${broken.qty === 1 ? "" : "s"} included (${broken.qty} × ${mk(broken.pricePerChair)} = ${mk(broken.amount)}). ${settle} Thank you — ${businessName}.`;
-  } else if (broken) {
-    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand}. Note: ${broken.qty} broken chair${broken.qty === 1 ? "" : "s"} to be replaced by you — not charged. ${settle} Thank you — ${businessName}.`;
+  if (damage && damage.charge > 0) {
+    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand} — this includes ${mk(
+      damage.charge,
+    )} for ${chargePhrase}. ${paidPhrase}${settle} Thank you — ${businessName}.`;
+    if (replaceQty > 0) {
+      message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand} — this includes ${mk(
+        damage.charge,
+      )} for ${chargePhrase}; ${replaceQty} chair${
+        replaceQty === 1 ? "" : "s"
+      } will be replaced by you (not charged). ${paidPhrase}${settle} Thank you — ${businessName}.`;
+    }
+  } else if (damage && damage.rowCount > 0) {
+    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${grand}. Note: ${replaceQty} broken chair${
+      replaceQty === 1 ? "" : "s"
+    } to be replaced by you — not charged. ${paidPhrase}${settle} Thank you — ${businessName}.`;
   } else {
-    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${due}. ${settle} Thank you — ${businessName}.`;
+    message = `Hello ${name}${code}, your amount due as of ${asOf} is ${due}.${paidPhrase ? ` ${paidPhrase.trim()}` : ""} ${settle} Thank you — ${businessName}.`;
   }
 
   const emailSubject = `Amount due as of ${asOf} — ${
     customer?.code ? `${customer.code} · ` : ""
   }${customer?.name || ""}`.trim();
-  const brokenLines = broken
-    ? broken.settlement === "PAYS"
-      ? [
-          `  Broken chairs (${broken.qty}): ${mk(broken.amount)}  (${broken.qty} × ${mk(broken.pricePerChair)})`,
-          `  TOTAL WITH BROKEN CHAIRS: ${grand}`,
-        ]
-      : [
-          `  Broken chairs (${broken.qty}): replaced by the client — not charged`,
-          `  TOTAL DUE:              ${grand}`,
-        ]
-    : [];
+
+  const damageLines = (damage?.lines || []).map((l) => {
+    const chargePart =
+      l.charge > 0
+        ? `${mk(l.charge)}  (${l.qty} × ${mk(l.unitPrice)})`
+        : "replaced by the client — not charged";
+    const repair = l.kind === "CRACKED" ? " (repair)" : "";
+    const where = l.bookingCode ? `  [${l.bookingCode}]` : "";
+    return `  ${damageItemLabel(l)}${repair}: ${chargePart}${where}`;
+  });
+  const paymentLines = (paymentList || []).map(
+    (p) =>
+      `  ${p.paidDate} · ${p.method || "Payment"} · ${mk(p.amount)}${
+        p.reference ? ` · ${p.reference}` : ""
+      }`,
+  );
+
   const bodyLines = [
     `Hello ${name},`,
     "",
@@ -191,8 +222,16 @@ function buildAmountDueShareTexts({
         }`
       : null,
     `  Payments received:      ${mk(payments)}`,
-    `  AMOUNT DUE:             ${due}`,
-    ...brokenLines,
+    `  AMOUNT DUE:             ${grand}`,
+    damageLines.length > 0
+      ? "Damage & repairs (included in the amount due):"
+      : null,
+    ...damageLines,
+    damage && damage.charge > 0 && withoutDamage != null
+      ? `  Without damage & repairs: ${mk(withoutDamage)}`
+      : null,
+    paymentLines.length > 0 ? "Payments received:" : null,
+    ...paymentLines,
     "",
     `Pay by ${label}. ${capitalizedNote}`.trim(),
     "",

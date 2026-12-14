@@ -43,8 +43,15 @@ Every transition writes an `AuditLog` row with before/after values.
 4. `qtyLost > 0` → a `LOST` stock movement (fleet shrinks).
 5. `qtyDamaged > 0` → a `DAMAGED` stock movement (the chair leaves service until
    repaired).
-6. Fees are posted to the ledger when a per-chair fee is supplied:
-   `LOSS_FEE` and `DAMAGE_FEE`, `source: "RETURN"`.
+6. The counts seed a **damage assessment** on the booking (model
+   `DamageAssessment`): unreturned chairs become a `BROKEN` row and damaged
+   chairs a `CRACKED` row, priced at the per-chair fees supplied (or the
+   Settings defaults). Staff can edit the rows afterwards — qty, unit price
+   and `PAYS`/`REPLACES` — from the Amount-due dialog
+   (`PUT /bookings/:id/damage`); every `PAYS` row is mirrored into the ledger
+   as `LOSS_FEE`/`DAMAGE_FEE` (see §4), so changing a row from 3 to 4 broken
+   chairs recalculates the statement, the balance and the PDF at once.
+   `REPLACES` rows appear on the statement but are never charged.
 
 ## 4. Charges
 
@@ -54,7 +61,7 @@ Every transition writes an `AuditLog` row with before/after values.
 | `HIRE` (overstay) | daily job, when chairs are still out after `endDate` | `rate × qtyOut` for that day |
 | `HIRE` (extension) | `POST /:id/extend`, one per added day | `rate × qty` |
 | `LATE_FEE` | daily job, when principal was unpaid the previous business day | `lateFeePerDay` per day, after grace |
-| `LOSS_FEE` / `DAMAGE_FEE` | on return | `qty × feePerChair` |
+| `LOSS_FEE` / `DAMAGE_FEE` | a `PAYS` damage row (from the return or edited later) is mirrored into the ledger | `qty × unitPrice` per row |
 | `DEPOSIT` / `ADJUSTMENT` | manual | any whole-Kwacha amount, negative = waiver |
 
 ### Late fee
@@ -76,6 +83,7 @@ Every system entry carries `idempotencyKey`:
 ```
 HIRE:<bookingId>:<YYYY-MM-DD>
 LATE_FEE:<bookingId>:<YYYY-MM-DD>
+DAMAGE:<assessmentId>:<itemId>
 ```
 
 with a unique sparse index, plus a `JobRun` row per job execution. Re-running the daily

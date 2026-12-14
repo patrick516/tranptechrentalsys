@@ -33,7 +33,7 @@ function SidebarPanel({
       <div className="relative flex items-start justify-center px-5 pb-4 pt-5">
         <div className="flex flex-col items-center text-center">
           <img
-            src="/images/RentalsLogo.png"
+            src="/images/TranptechChairsLogo.png"
             alt="TranpTech Rentals"
             width={120}
             height={60}

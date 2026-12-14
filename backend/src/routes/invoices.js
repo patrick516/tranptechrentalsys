@@ -36,28 +36,14 @@ const shareSchema = z.object({
   message: z.string().trim().max(2000).optional().default(""),
 });
 
-// Manual broken-chairs inputs (typed in the Amount-due dialog): qty >= 1
-// includes the section, otherwise the statement stays a plain amount due.
-const brokenFields = {
-  brokenQty: z.coerce.number().int().min(0).max(10000).optional().default(0),
-  brokenPrice: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(100000000)
-    .optional()
-    .default(0),
-  settlement: z.enum(["PAYS", "REPLACES"]).optional().default("PAYS"),
-};
-
-const amountDueQuerySchema = z.object(brokenFields);
-
+// The amount-due statement reads the persisted damage assessment (see
+// services/damage.service.js) — no ad-hoc broken-chairs query params any
+// more: staff edit the rows in the dialog, the statement follows.
 const amountDueShareSchema = z.object({
   phone: z.string().trim().max(30).optional().default(""),
   // The portal shows the prefilled text before sending and lets staff edit
   // it — the edited version goes out when provided.
   message: z.string().trim().max(2000).optional().default(""),
-  ...brokenFields,
 });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -68,7 +54,6 @@ const amountDueEmailSchema = z.object({
   // The dialog lets staff edit the subject/body — the edited versions go out.
   subject: z.string().trim().max(300).optional().default(""),
   body: z.string().trim().max(5000).optional().default(""),
-  ...brokenFields,
 });
 router.use(requireAuth);
 
@@ -133,10 +118,9 @@ function sharePayload({
 router.get(
   "/amount-due/:customerId",
   requireRoles("ADMIN", "STAFF", "VIEWER"),
-  validate({ query: amountDueQuerySchema }),
   async (req, res, next) => {
     try {
-      const data = await getAmountDue(req.params.customerId, req.query);
+      const data = await getAmountDue(req.params.customerId);
       if (!data) {
         return next(new AppError("Customer not found", 404, "NOT_FOUND"));
       }
@@ -150,10 +134,9 @@ router.get(
 router.get(
   "/amount-due/:customerId/pdf",
   requireRoles("ADMIN", "STAFF", "VIEWER"),
-  validate({ query: amountDueQuerySchema }),
   async (req, res, next) => {
     try {
-      const data = await getAmountDue(req.params.customerId, req.query);
+      const data = await getAmountDue(req.params.customerId);
       if (!data) {
         return next(new AppError("Customer not found", 404, "NOT_FOUND"));
       }
@@ -185,7 +168,7 @@ router.post(
     let emailLink = "";
     let emailTo = "";
     try {
-      const data = await getAmountDue(req.params.customerId, req.body);
+      const data = await getAmountDue(req.params.customerId);
       if (!data) {
         return next(new AppError("Customer not found", 404, "NOT_FOUND"));
       }
@@ -344,14 +327,14 @@ router.post(
 );
 
 // Email the amount-due statement WITH the PDF attached (same document the
-// dialog previews, including the broken-chairs choice).
+// dialog previews, including the damage & repairs breakdown).
 router.post(
   "/amount-due/:customerId/email",
   requireRoles("ADMIN", "STAFF"),
   validate({ body: amountDueEmailSchema }),
   async (req, res, next) => {
     try {
-      const data = await getAmountDue(req.params.customerId, req.body);
+      const data = await getAmountDue(req.params.customerId);
       if (!data) {
         return next(new AppError("Customer not found", 404, "NOT_FOUND"));
       }
