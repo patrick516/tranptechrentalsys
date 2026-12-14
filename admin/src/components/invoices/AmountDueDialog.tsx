@@ -267,6 +267,30 @@ function rowInvalid(row: DamageRow): boolean {
   return false;
 }
 
+// ASCII-safe file-name fragment — mirrors backend utils/fileName.js so the
+// local fallback matches the server's Content-Disposition exactly.
+function filePart(value: string): string {
+  return (value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9-]+/g, "_")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 60)
+    .replace(/[-_]+$/g, "");
+}
+
+// Used only if the server header is missing — otherwise the dialog shows and
+// downloads the exact name the backend sent (customer name included).
+function fallbackPdfName(data: AmountDueData | null): string {
+  const parts = [
+    "AmountDue",
+    filePart(data?.customer.name || ""),
+    filePart(data?.customer.code || ""),
+    filePart(data?.asOf || ""),
+  ].filter(Boolean);
+  return `${parts.join("_")}.pdf`;
+}
+
 export default function AmountDueDialog({
   customerId,
   onClose,
@@ -278,6 +302,8 @@ export default function AmountDueDialog({
   const [data, setData] = useState<AmountDueData | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
+  // Download name from the PDF response's Content-Disposition.
+  const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   // Bumped after a damage save so the summary + PDF reload together.
@@ -458,6 +484,7 @@ export default function AmountDueDialog({
       setData(null);
       setUrl(null);
       setBlob(null);
+      setFileName("");
       setMessage("");
       setEmailSubject("");
       setEmailBody("");
@@ -499,6 +526,7 @@ export default function AmountDueDialog({
         objectUrl = URL.createObjectURL(pdf.blob);
         setUrl(objectUrl);
         setBlob(pdf.blob);
+        setFileName(pdf.fileName || "");
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -706,7 +734,7 @@ export default function AmountDueDialog({
       const fallback = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = fallback;
-      a.download = `AmountDue_${data?.customer.code || "customer"}_${data?.asOf || ""}.pdf`;
+      a.download = fileName || fallbackPdfName(data);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1595,7 +1623,7 @@ export default function AmountDueDialog({
           {blob && (
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                AmountDue_{data?.customer.code || ""}_{data?.asOf || ""}.pdf ·{" "}
+                {fileName || fallbackPdfName(data)} ·{" "}
                 {Math.max(1, Math.round(blob.size / 1024))} KB
               </span>
               {url && (

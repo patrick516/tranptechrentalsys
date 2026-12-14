@@ -156,7 +156,7 @@ async function generateAmountDuePdfBuffer(s) {
 
     // ---- Header ----------------------------------------------------------
     const y0 = 48;
-    const logoHeight = 36;
+    const logoHeight = 54;
     const titleBlockWidth = 150;
     let nameX = left;
     if (logo) {
@@ -165,7 +165,7 @@ async function generateAmountDuePdfBuffer(s) {
         : LOGO_ASPECT;
       const logoWidth = logoHeight * ratio;
       try {
-        doc.image(logo, left, y0 + 2, { height: logoHeight });
+        doc.image(logo, left, y0, { height: logoHeight });
         nameX = left + logoWidth + 12;
       } catch {
         nameX = left;
@@ -176,12 +176,12 @@ async function generateAmountDuePdfBuffer(s) {
       .font(FONT_BOLD)
       .fontSize(14)
       .fillColor(NAVY)
-      .text(businessName, nameX, y0, { width: nameWidth, lineBreak: false });
+      .text(businessName, nameX, y0 + 10, { width: nameWidth, lineBreak: false });
     doc
       .font(FONT)
       .fontSize(9)
       .fillColor(SLATE)
-      .text("Machinjiri, Blantyre · Malawi", nameX, y0 + 20, {
+      .text("Machinjiri, Blantyre · Malawi", nameX, y0 + 30, {
         width: nameWidth,
         lineBreak: false,
       });

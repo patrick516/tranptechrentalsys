@@ -20,6 +20,10 @@ const {
 const {
   generateAmountDuePdfBuffer,
 } = require("../../src/services/exports/amountDuePdf");
+const {
+  safeFileNamePart,
+  amountDueFileName,
+} = require("../../src/utils/fileName");
 
 const customer = { code: "C-0007", name: "Magombo Church", area: "Blantyre" };
 
@@ -448,5 +452,30 @@ describe("Amount-due PDF", () => {
     });
     expect(buffer.subarray(0, 4).toString("latin1")).toBe("%PDF");
     expect(buffer.toString("latin1").trimEnd().endsWith("%%EOF")).toBe(true);
+  });
+});
+
+describe("download file names", () => {
+  it("includes the customer name, code and as-of date", () => {
+    expect(
+      amountDueFileName(
+        { name: "Moreen Chistonga", code: "C-0002" },
+        "2026-12-14",
+      ),
+    ).toBe("AmountDue_Moreen_Chistonga_C-0002_2026-12-14.pdf");
+  });
+
+  it("keeps ASCII-only, single-underscore fragments", () => {
+    expect(safeFileNamePart("Béatrice  Ng'ambi")).toBe("Beatrice_Ng_ambi");
+    expect(safeFileNamePart("C-0002")).toBe("C-0002");
+    expect(safeFileNamePart("  ---  ")).toBe("");
+    expect(safeFileNamePart(null)).toBe("");
+  });
+
+  it("skips missing parts instead of doubling separators", () => {
+    expect(amountDueFileName({ code: "C-0009" }, "2026-12-14")).toBe(
+      "AmountDue_C-0009_2026-12-14.pdf",
+    );
+    expect(amountDueFileName(null, null)).toBe("AmountDue.pdf");
   });
 });

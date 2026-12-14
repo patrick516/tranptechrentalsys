@@ -12,6 +12,7 @@ const Customer = require("../models/Customer");
 const Payment = require("../models/Payment");
 const Settings = require("../models/Settings");
 const { normalizePhone } = require("../utils/phone");
+const { amountDueFileName } = require("../utils/fileName");
 const { canSendChannel } = require("../services/messaging/optin");
 const { readDocument } = require("../services/files/storage");
 const whatsapp = require("../services/whatsapp/client");
@@ -144,7 +145,7 @@ router.get(
       res.set("Content-Type", "application/pdf");
       res.set(
         "Content-Disposition",
-        `inline; filename="AmountDue_${data.customer.code}_${data.asOf}.pdf"`,
+        `inline; filename="${amountDueFileName(data.customer, data.asOf)}"`,
       );
       return res.status(200).send(buffer);
     } catch (err) {
@@ -276,7 +277,7 @@ router.post(
       const sent = await whatsapp.sendDocumentBuffer(phone, {
         buffer,
         mimeType: "application/pdf",
-        filename: `AmountDue_${data.customer.code}_${data.asOf}.pdf`,
+        filename: amountDueFileName(data.customer, data.asOf),
       });
 
       const sharedAt = new Date();
@@ -353,7 +354,7 @@ router.post(
       const subject = req.body.subject || data.emailSubject;
       const text = req.body.body || data.emailBody;
       const buffer = await generateAmountDuePdfBuffer(data);
-      const filename = `AmountDue_${data.customer.code}_${data.asOf}.pdf`;
+      const filename = amountDueFileName(data.customer, data.asOf);
 
       const result = await sendMail({
         to,
