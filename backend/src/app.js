@@ -36,6 +36,10 @@ function createApp({
         return callback(new Error("Origin not allowed by CORS"));
       },
       credentials: true,
+      // Not CORS-safelisted: without this the portal can't read download
+      // file names (apiBlob/apiDownload) and every save falls back to a
+      // generic name like "file".
+      exposedHeaders: ["Content-Disposition"],
     }),
   );
 

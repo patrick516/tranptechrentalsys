@@ -187,7 +187,9 @@ export async function apiBlob(
   const disposition = res.headers.get("Content-Disposition") || "";
   const match = /filename="([^"]+)"/.exec(disposition);
   const blob = await res.blob();
-  return { blob, fileName: match?.[1] || "file" };
+  // "" (not "file") when the header is missing — callers build a real name
+  // instead of saving every download as "file".
+  return { blob, fileName: match?.[1] || "" };
 }
 
 // Uploads a file to the backend (multipart/form-data).

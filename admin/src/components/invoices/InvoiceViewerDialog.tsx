@@ -97,6 +97,13 @@ function textsFromTitle(title: string): {
   };
 }
 
+// "INV-0042 · MK 20,000 · 2026-12-02" → "INV-0042.pdf" — the download name
+// when the server's Content-Disposition can't be read (or is missing).
+function nameFromTitle(title: string): string {
+  const first = title.split("·")[0].trim() || "invoice";
+  return `${first.replace(/[\\/:*?"<>|]+/g, "_")}.pdf`;
+}
+
 export default function InvoiceViewerDialog({
   docId,
   title,
@@ -105,7 +112,7 @@ export default function InvoiceViewerDialog({
 }: InvoiceViewerDialogProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
-  const [fileName, setFileName] = useState("invoice.pdf");
+  const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -212,7 +219,7 @@ export default function InvoiceViewerDialog({
         objectUrl = URL.createObjectURL(pdf);
         setUrl(objectUrl);
         setBlob(pdf);
-        setFileName(name || "invoice.pdf");
+        setFileName(name || nameFromTitle(title));
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Could not open this invoice",
