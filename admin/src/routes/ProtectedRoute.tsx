@@ -3,8 +3,10 @@ import { useAuth } from "../context/AuthContext";
 import LoginPage from "../pages/Login";
 import RegisterPage from "../pages/Register";
 import { Button } from "@/components/ui/button";
+import { useSettings, rentalsLogo } from "../hooks/useSettings";
 
 function Centered({ children }: { children: React.ReactNode }) {
+  const { branding } = useSettings();
   return (
     <div
       role="status"
@@ -12,7 +14,7 @@ function Centered({ children }: { children: React.ReactNode }) {
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center dark:bg-slate-950"
     >
       <img
-        src="/images/TranptechChairsLogo.png"
+        src={rentalsLogo(branding)}
         alt=""
         width={120}
         height={60}

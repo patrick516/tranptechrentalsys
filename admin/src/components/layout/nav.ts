@@ -11,6 +11,9 @@ import {
   BarChart3,
   FolderOpen,
   Settings,
+  MonitorCog,
+  Briefcase,
+  ImageIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -25,6 +28,9 @@ export type AdminNavId =
   | "messages"
   | "reports"
   | "files"
+  | "systems-clients"
+  | "systems-jobs"
+  | "posters"
   | "settings";
 
 export interface NavItem {
@@ -59,6 +65,17 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "payments", label: "Payments & Ledger", icon: Wallet },
       { id: "promises", label: "Promises", icon: CalendarClock },
     ],
+  },
+  {
+    label: "TranpTech Systems",
+    items: [
+      { id: "systems-clients", label: "Systems Clients", icon: MonitorCog },
+      { id: "systems-jobs", label: "Systems Jobs", icon: Briefcase },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [{ id: "posters", label: "Poster Designer", icon: ImageIcon }],
   },
   {
     label: "Records",

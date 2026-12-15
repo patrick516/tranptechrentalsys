@@ -26,7 +26,8 @@ const FONT_BOLD = "Helvetica-Bold";
 
 // The company logo ships with the backend (primary — works offline) and a
 // hosted copy on the deployed portal is only a fallback, plus the hand-written
-// signature kept in the backend images folder.
+// signature kept in the backend images folder. Settings.branding URLs (uploaded
+// from the portal) take priority whenever they are set.
 const LOGO_LOCAL_PATH = path.join(
   __dirname,
   "../../images/TranptechChairsLogo.png",
@@ -38,6 +39,8 @@ const SIGNATURE_PATH = path.join(__dirname, "../../images/signature.png");
 
 const LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 let logoCache = { buffer: null, at: 0 };
+// Per-URL cache for branding logos uploaded through Settings (Cloudinary).
+const urlCache = new Map();
 let signatureCache;
 
 /**
@@ -74,10 +77,32 @@ function methodLabel(method) {
   return METHOD_LABELS[method] || method || "–";
 }
 
+// Fetches an image URL with a per-URL TTL cache (branding uploaded from
+// Settings lives on Cloudinary and is reused across renders).
+async function fetchImage(url) {
+  const cached = urlCache.get(url);
+  if (cached && Date.now() - cached.at < LOGO_TTL_MS) return cached.buffer;
+  if (process.env.NODE_ENV === "test") return null; // offline tests
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    urlCache.set(url, { buffer, at: Date.now() });
+    return buffer;
+  } catch {
+    return cached ? cached.buffer : null;
+  }
+}
+
 // Logo loading is best-effort: an offline render still produces a complete
-// invoice, just without the picture. The local file is tried first (cached
-// for the process); the hosted copy is only a fallback.
-async function loadLogo() {
+// invoice, just without the picture. A Settings-provided URL wins; otherwise
+// the local file is tried first (cached for the process) and the hosted copy
+// is only a fallback.
+async function loadLogo(url) {
+  if (url) {
+    const fromUrl = await fetchImage(url);
+    if (fromUrl) return fromUrl;
+  }
   const now = Date.now();
   if (logoCache.buffer && now - logoCache.at < LOGO_TTL_MS) {
     return logoCache.buffer;
@@ -109,7 +134,12 @@ async function loadLogo() {
   }
 }
 
-function loadSignature() {
+// Signature: Settings URL first, bundled file as fallback.
+async function loadSignature(url) {
+  if (url) {
+    const fromUrl = await fetchImage(url);
+    if (fromUrl) return fromUrl;
+  }
   if (signatureCache !== undefined) return signatureCache;
   try {
     signatureCache = fs.readFileSync(SIGNATURE_PATH);
@@ -154,6 +184,9 @@ function labelValue(doc, x, y, label, value, width) {
  * @param {string} [p.businessName]
  * @param {object} [p.paymentMethods] Settings.paymentMethods (numbers, banks)
  * @param {string} [p.paymentNote]     Settings.paymentNote (pickup-payment sentence)
+ * @param {string} [p.logoUrl]         Settings.branding.rentalsLogoUrl
+ * @param {string} [p.signatureUrl]    Settings.branding.signatureUrl
+ * @param {string} [p.address]         Settings.contact.address
  * @returns {Promise<Buffer>}
  */
 async function generateInvoicePdfBuffer({
@@ -165,8 +198,14 @@ async function generateInvoicePdfBuffer({
   businessName = "TranpTech Chair Rentals",
   paymentMethods = undefined,
   paymentNote = undefined,
+  logoUrl = "",
+  signatureUrl = "",
+  address = "Machinjiri, Blantyre · Malawi",
 }) {
-  const [logo, signature] = await Promise.all([loadLogo(), loadSignature()]);
+  const [logo, signature] = await Promise.all([
+    loadLogo(logoUrl),
+    loadSignature(signatureUrl),
+  ]);
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
@@ -225,7 +264,7 @@ async function generateInvoicePdfBuffer({
       .font(FONT)
       .fontSize(9)
       .fillColor(SLATE)
-      .text("Machinjiri, Blantyre · Malawi", nameX, y0 + 30, {
+      .text(address || "Machinjiri, Blantyre · Malawi", nameX, y0 + 30, {
         width: nameWidth,
         lineBreak: false,
       });

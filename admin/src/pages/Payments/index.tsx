@@ -29,6 +29,7 @@ import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import InvoiceViewerDialog from "../../components/invoices/InvoiceViewerDialog";
 import AmountDueDialog from "../../components/invoices/AmountDueDialog";
 import CustomerLedgerDialog from "../../components/invoices/CustomerLedgerDialog"; // NEW IMPORT
+import PdfViewerDialog from "../../components/systems/PdfViewerDialog";
 import SelectField from "../../components/forms/SelectField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,6 +93,12 @@ export default function PaymentsPage() {
     title: string;
   } | null>(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
+  const [receipt, setReceipt] = useState<{
+    id: string;
+    number: string;
+    title: string;
+  } | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [amountDueOpen, setAmountDueOpen] = useState(false);
 
   // Search state
@@ -186,11 +193,14 @@ export default function PaymentsPage() {
     setError("");
     setSaving(true);
     setInvoice(null);
+    setReceipt(null);
     try {
       const res = await apiRequest<{
         data: unknown;
         invoice: { id: string; number: string; title: string } | null;
         invoiceError: string | null;
+        receipt: { id: string; number: string; title: string } | null;
+        receiptError: string | null;
       }>("/payments", {
         method: "POST",
         body: {
@@ -203,7 +213,9 @@ export default function PaymentsPage() {
       });
       if (res.invoice) {
         setFeedback(
-          `Recorded payment of ${formatMK(amount)}. Invoice ${res.invoice.number} generated.`,
+          `Recorded payment of ${formatMK(amount)}. Invoice ${res.invoice.number} generated.${
+            res.receipt ? ` Receipt ${res.receipt.number} generated.` : ""
+          }`,
         );
         setInvoice(res.invoice);
       } else if (res.invoiceError) {
@@ -213,6 +225,7 @@ export default function PaymentsPage() {
       } else {
         setFeedback(`Recorded payment of ${formatMK(amount)}.`);
       }
+      if (res.receipt) setReceipt(res.receipt);
       setPayReference("");
       setPayMethod(DEFAULT_METHOD);
       setPayAmount("");
@@ -500,6 +513,16 @@ export default function PaymentsPage() {
               >
                 <Receipt aria-hidden />
                 Open invoice
+              </Button>
+            )}
+            {receipt && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setReceiptOpen(true)}
+              >
+                <Receipt aria-hidden />
+                Open receipt
               </Button>
             )}
           </p>
@@ -856,6 +879,15 @@ export default function PaymentsPage() {
         title={invoice?.title || invoice?.number || "Invoice"}
         autoShare
         onClose={() => setInvoiceOpen(false)}
+      />
+
+      <PdfViewerDialog
+        open={receiptOpen && !!receipt}
+        onOpenChange={(o) => setReceiptOpen(o)}
+        contentPath={`/files/${receipt?.id || ""}/content`}
+        title={receipt?.title || "Receipt"}
+        subtitle="Payment receipt"
+        fileName={receipt?.number}
       />
 
       <AmountDueDialog

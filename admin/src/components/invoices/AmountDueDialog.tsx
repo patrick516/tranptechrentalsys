@@ -363,7 +363,9 @@ export default function AmountDueDialog({
     emailBody: false,
   });
 
-  const damageLines = data?.damage?.lines ?? [];
+  // Memoised so its identity is stable across renders — serverRows,
+  // damageBookings and the booking-selection effect all depend on it.
+  const damageLines = useMemo(() => data?.damage?.lines ?? [], [data]);
   const serverRows = useMemo(
     () =>
       damageLines

@@ -10,6 +10,7 @@ const Booking = require("../models/Booking");
 const PromiseModel = require("../models/Promise");
 const { toBusinessDate } = require("../utils/dates");
 const { createInvoiceForPayment } = require("../services/invoices");
+const { createRentalReceiptForPayment } = require("../services/systems/documents");
 const logger = require("../lib/logger");
 const { writeAuditLog } = require("../utils/audit");
 const { AppError } = require("../middleware/errors");
@@ -138,7 +139,27 @@ router.post(
         });
       }
 
-      return res.status(201).json({ data: payment, invoice, invoiceError });
+      // …and a clean receipt PDF, same never-lose-the-payment rule.
+      let receipt = null;
+      let receiptError = null;
+      try {
+        receipt = await createRentalReceiptForPayment({
+          payment,
+          customer,
+          booking,
+          userId: req.user._id,
+        });
+      } catch (rcErr) {
+        receiptError = rcErr.message || "Receipt could not be generated";
+        logger.error("Receipt generation failed", {
+          paymentId: String(payment._id),
+          message: rcErr.message,
+        });
+      }
+
+      return res
+        .status(201)
+        .json({ data: payment, invoice, invoiceError, receipt, receiptError });
     } catch (err) {
       return next(err);
     }

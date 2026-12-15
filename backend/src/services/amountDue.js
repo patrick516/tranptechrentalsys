@@ -180,6 +180,8 @@ async function getAmountDue(customerId) {
     businessName,
     paymentMethods: settings?.paymentMethods || undefined,
     paymentNote: settings?.paymentNote ?? undefined,
+    logoUrl: settings?.branding?.rentalsLogoUrl || "",
+    address: settings?.contact?.address || undefined,
     phone,
     waLink: amountDueWaLink(phone, texts.message),
     ...texts,

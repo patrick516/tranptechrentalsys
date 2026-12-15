@@ -22,6 +22,20 @@ const documentSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    // Set on TranpTech Systems documents (quotation/invoice/receipt) so they
+    // can be listed against the job they belong to.
+    systemJobId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SystemJob",
+      default: null,
+      index: true,
+    },
+    systemPaymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SystemPayment",
+      default: null,
+      index: true,
+    },
     kind: {
       type: String,
       enum: [
@@ -33,6 +47,8 @@ const documentSchema = new mongoose.Schema(
         "INVOICE",
         "AGREEMENT",
         "LETTER",
+        "QUOTATION",
+        "RECEIPT",
       ],
       required: true,
     },

@@ -62,6 +62,9 @@ async function createInvoiceForPayment({ payment, customer, booking = null, user
     businessName: settings.businessName || "TranpTech Chair Rentals",
     paymentMethods: settings.paymentMethods,
     paymentNote: settings.paymentNote,
+    logoUrl: settings.branding?.rentalsLogoUrl || "",
+    signatureUrl: settings.branding?.signatureUrl || "",
+    address: settings.contact?.address || undefined,
   });
 
   const folder = customerFolderPath({

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -7,23 +8,31 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import LoginPage from "./pages/Login";
-import RegisterPage from "./pages/Register";
 import AdminLayout, { type AdminNavId } from "./layouts/AdminLayout";
-import DashboardPage from "./pages/Dashboard";
-import TodayPage from "./pages/Today";
-import BookingsPage from "./pages/Bookings";
-import CustomersPage from "./pages/Customers";
-import StockPage from "./pages/Stock";
-import PaymentsPage from "./pages/Payments";
-import PromisesPage from "./pages/Promises";
-import MessagesPage from "./pages/Messages";
-import ReportsPage from "./pages/Reports";
-import FilesPage from "./pages/Files";
-import SettingsPage from "./pages/Settings";
-import NotFoundPage from "./pages/NotFound";
 import ProtectedRoute from "./routes/ProtectedRoute";
+import NotFoundPage from "./pages/NotFound";
+import { useSettings, rentalsLogo } from "./hooks/useSettings";
+
+// Route-level code splitting: only the chrome + login load up front, every
+// admin screen arrives as its own chunk when first visited.
+const RegisterPage = lazy(() => import("./pages/Register"));
+const DashboardPage = lazy(() => import("./pages/Dashboard"));
+const TodayPage = lazy(() => import("./pages/Today"));
+const BookingsPage = lazy(() => import("./pages/Bookings"));
+const CustomersPage = lazy(() => import("./pages/Customers"));
+const StockPage = lazy(() => import("./pages/Stock"));
+const PaymentsPage = lazy(() => import("./pages/Payments"));
+const PromisesPage = lazy(() => import("./pages/Promises"));
+const MessagesPage = lazy(() => import("./pages/Messages"));
+const ReportsPage = lazy(() => import("./pages/Reports"));
+const FilesPage = lazy(() => import("./pages/Files"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const SystemsClientsPage = lazy(() => import("./pages/SystemsClients"));
+const SystemsJobsPage = lazy(() => import("./pages/SystemsJobs"));
+const PostersPage = lazy(() => import("./pages/Posters"));
 
 // One URL per screen, matching the sidebar ids so links can be shared and the
 // browser back button always works.
@@ -38,6 +47,9 @@ const PATHS: Record<AdminNavId, string> = {
   messages: "/messages",
   reports: "/reports",
   files: "/files",
+  "systems-clients": "/systems/clients",
+  "systems-jobs": "/systems/jobs",
+  posters: "/posters",
   settings: "/settings",
 };
 
@@ -48,7 +60,21 @@ function tabFromPath(pathname: string): AdminNavId {
   return match ?? "dashboard";
 }
 
-// Sidebar + chrome around the current route.
+// Spinner shown while a lazily-loaded route chunk arrives.
+function PageFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading page"
+      className="flex min-h-[50vh] items-center justify-center"
+    >
+      <Loader2 className="h-6 w-6 animate-spin text-slate-400" aria-hidden />
+    </div>
+  );
+}
+
+// Sidebar + chrome around the current route. The Suspense boundary sits
+// inside the shell so the sidebar never unmounts between routes.
 function AdminShell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -57,7 +83,9 @@ function AdminShell() {
       activeTab={tabFromPath(pathname)}
       onSelectTab={(tab) => navigate(PATHS[tab])}
     >
-      <Outlet />
+      <Suspense fallback={<PageFallback />}>
+        <Outlet />
+      </Suspense>
     </AdminLayout>
   );
 }
@@ -78,6 +106,7 @@ function BootScreen({
   failed?: boolean;
   onRetry?: () => void;
 }) {
+  const { branding } = useSettings();
   return (
     <div
       role="status"
@@ -85,7 +114,7 @@ function BootScreen({
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white px-4 text-center font-sans dark:bg-slate-950"
     >
       <img
-        src="/images/TranptechChairsLogo.png"
+        src={rentalsLogo(branding)}
         alt=""
         width={120}
         height={60}
@@ -123,10 +152,12 @@ function AppRoutes() {
   // and every other URL leads there.
   if (needsSetup && !user) {
     return (
-      <Routes>
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="*" element={<Navigate to="/register" replace />} />
-      </Routes>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="*" element={<Navigate to="/register" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -155,9 +186,19 @@ function AppRoutes() {
         <Route path="messages" element={<MessagesPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="files" element={<FilesPage />} />
+        <Route path="systems/clients" element={<SystemsClientsPage />} />
+        <Route path="systems/jobs" element={<SystemsJobsPage />} />
+        <Route path="posters" element={<PostersPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
-      <Route path="*" element={<NotFoundPage />} />
+      <Route
+        path="*"
+        element={
+          <Suspense fallback={<PageFallback />}>
+            <NotFoundPage />
+          </Suspense>
+        }
+      />
     </Routes>
   );
 }

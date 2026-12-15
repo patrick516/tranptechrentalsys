@@ -1,7 +1,16 @@
 // Settings: shown as a read-only table; an edit icon unlocks the form to save.
-import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, AlertCircle, Pencil, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import {
+  CheckCircle2,
+  AlertCircle,
+  Pencil,
+  Plus,
+  Upload,
+  X,
+} from "lucide-react";
 import { apiRequest } from "../../api/client";
+import { settingsApi } from "../../api/settings";
+import { refreshSettings } from "../../hooks/useSettings";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
@@ -30,6 +39,25 @@ interface PaymentMethods {
   banks: BankRow[];
 }
 
+interface BrandingData {
+  rentalsLogoUrl: string;
+  systemsLogoUrl: string;
+  groupLogoUrl: string;
+  signatureUrl: string;
+}
+
+interface ContactData {
+  phone: string;
+  phone2: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  locations: string;
+  address: string;
+  rentalsTagline: string;
+  systemsTagline: string;
+}
+
 interface SettingsData {
   businessName: string;
   ratePerChairPerDay: number;
@@ -41,9 +69,30 @@ interface SettingsData {
   smsMode: "live" | "log";
   paymentMethods: PaymentMethods;
   paymentNote: string;
+  branding: BrandingData;
+  contact: ContactData;
 }
 
 const DEFAULT_MONEY: MoneyMethod = { enabled: true, number: "", accountName: "" };
+
+const DEFAULT_BRANDING: BrandingData = {
+  rentalsLogoUrl: "",
+  systemsLogoUrl: "",
+  groupLogoUrl: "",
+  signatureUrl: "",
+};
+
+const DEFAULT_CONTACT: ContactData = {
+  phone: "+265 995 049 331",
+  phone2: "",
+  whatsapp: "+265 995 049 331",
+  email: "",
+  website: "",
+  locations: "Blantyre – Machinjiri – Madulira",
+  address: "Machinjiri, Blantyre · Malawi",
+  rentalsTagline: "Your Event, Our Chairs!",
+  systemsTagline: "Powering Digital Transformation",
+};
 
 const DEFAULTS: SettingsData = {
   businessName: "TranpTech Chair Rentals",
@@ -61,6 +110,8 @@ const DEFAULTS: SettingsData = {
     banks: [],
   },
   paymentNote: "payment is required before chair pickup.",
+  branding: { ...DEFAULT_BRANDING },
+  contact: { ...DEFAULT_CONTACT },
 };
 
 const SMS_MODE_LABEL: Record<SettingsData["smsMode"], string> = {
@@ -87,6 +138,8 @@ function mergeSettings(raw: Partial<SettingsData>): SettingsData {
     },
     paymentNote:
       raw.paymentNote !== undefined ? raw.paymentNote : DEFAULTS.paymentNote,
+    branding: { ...DEFAULT_BRANDING, ...(raw.branding || {}) },
+    contact: { ...DEFAULT_CONTACT, ...(raw.contact || {}) },
   };
 }
 
@@ -97,6 +150,59 @@ interface SettingRow {
   value: string;
 }
 
+// One upload slot: preview + button that opens the file picker.
+function BrandingCard({
+  label,
+  hint,
+  url,
+  fallback,
+  busy,
+  inputRef,
+  onPick,
+}: {
+  label: string;
+  hint: string;
+  url: string;
+  fallback: string;
+  busy: boolean;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onPick: (file: File | undefined) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+      <div className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-100 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+        <img
+          src={url || fallback}
+          alt={label}
+          className="max-h-14 max-w-20 object-contain"
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-brand-navy dark:text-slate-100">{label}</p>
+        <p className="truncate text-xs text-slate-500 dark:text-slate-400">{hint}</p>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+          className="hidden"
+          onChange={(e) => onPick(e.target.files?.[0])}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+          {busy ? "Uploading…" : url ? "Replace" : "Upload"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function toRows(s: SettingsData): SettingRow[] {
   const pm = s.paymentMethods;
   const banks = pm.banks.filter(
@@ -104,6 +210,13 @@ function toRows(s: SettingsData): SettingRow[] {
   );
   return [
     { key: "businessName", group: "Business", label: "Business name", value: s.businessName },
+    { key: "phone", group: "Contact", label: "Phone", value: s.contact.phone || "—" },
+    { key: "phone2", group: "Contact", label: "Second phone", value: s.contact.phone2 || "—" },
+    { key: "whatsapp", group: "Contact", label: "WhatsApp", value: s.contact.whatsapp || "—" },
+    { key: "email", group: "Contact", label: "Email", value: s.contact.email || "—" },
+    { key: "website", group: "Contact", label: "Website", value: s.contact.website || "—" },
+    { key: "locations", group: "Contact", label: "Locations", value: s.contact.locations || "—" },
+    { key: "taglines", group: "Contact", label: "Taglines", value: `Rentals: ${s.contact.rentalsTagline || "—"} · Systems: ${s.contact.systemsTagline || "—"}` },
     {
       key: "airtel",
       group: "Payments",
@@ -184,6 +297,56 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+  const [uploadingSlot, setUploadingSlot] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const rentalsInput = useRef<HTMLInputElement>(null);
+  const systemsInput = useRef<HTMLInputElement>(null);
+  const groupInput = useRef<HTMLInputElement>(null);
+  const signatureInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    apiRequest<{ data: Partial<SettingsData> }>("/settings")
+      .then((res) => {
+        if (res.data) {
+          const next = mergeSettings(res.data);
+          setSaved(next);
+          setForm(next);
+        }
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load settings"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleBrandingUpload(
+    slot: "rentalsLogo" | "systemsLogo" | "groupLogo" | "signature",
+    file: File | undefined,
+  ) {
+    if (!file) return;
+    setUploadingSlot(slot);
+    setUploadError("");
+    setFeedback("");
+    try {
+      await settingsApi.uploadBranding(slot, file);
+      const fresh = await apiRequest<{ data: Partial<SettingsData> }>("/settings");
+      if (fresh.data) {
+        const next = mergeSettings(fresh.data);
+        setSaved(next);
+        setForm(next);
+      }
+      await refreshSettings();
+      setFeedback("Logo uploaded — it is now used on invoices, receipts and the portal.");
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Upload failed — check the file type and size (PNG/JPG/WEBP/SVG, max 5 MB).",
+      );
+    } finally {
+      setUploadingSlot("");
+      if (slot === "rentalsLogo" && rentalsInput.current) rentalsInput.current.value = "";
+      if (slot === "systemsLogo" && systemsInput.current) systemsInput.current.value = "";
+      if (slot === "groupLogo" && groupInput.current) groupInput.current.value = "";
+      if (slot === "signature" && signatureInput.current) signatureInput.current.value = "";
+    }
+  }
 
   useEffect(() => {
     apiRequest<{ data: Partial<SettingsData> }>("/settings")
@@ -297,11 +460,23 @@ export default function SettingsPage() {
             .filter((b) => b.bankName || b.accountNumber),
         },
         paymentNote: form.paymentNote.trim(),
+        contact: {
+          phone: form.contact.phone.trim(),
+          phone2: form.contact.phone2.trim(),
+          whatsapp: form.contact.whatsapp.trim(),
+          email: form.contact.email.trim(),
+          website: form.contact.website.trim(),
+          locations: form.contact.locations.trim(),
+          address: form.contact.address.trim(),
+          rentalsTagline: form.contact.rentalsTagline.trim(),
+          systemsTagline: form.contact.systemsTagline.trim(),
+        },
       };
       await apiRequest("/settings", { method: "PUT", body: payload });
       setSaved(payload);
       setForm(payload);
       setEditing(false);
+      await refreshSettings();
       setFeedback("Settings saved. New bookings use these values; existing bookings keep the terms they were created with.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save settings");
@@ -339,6 +514,59 @@ export default function SettingsPage() {
             {error}
           </p>
         )}
+        {uploadError && (
+          <p role="alert" className="flex items-start gap-2 text-sm text-red-600 dark:text-red-400">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            {uploadError}
+          </p>
+        )}
+
+        {/* Branding — always available (uploads are independent of the form). */}
+        {!loading && (
+          <Panel
+            title="Branding & Logos"
+            action="Stored on Cloudinary · used on invoices, receipts, portal & posters"
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <BrandingCard
+                label="Rentals logo"
+                hint="Chair-rentals invoices, receipts & sidebar"
+                url={saved.branding.rentalsLogoUrl}
+                fallback="/images/TranptechChairsLogo.png"
+                busy={uploadingSlot === "rentalsLogo"}
+                inputRef={rentalsInput}
+                onPick={(f) => handleBrandingUpload("rentalsLogo", f)}
+              />
+              <BrandingCard
+                label="Systems logo"
+                hint="TranpTech Systems quotes, invoices & receipts"
+                url={saved.branding.systemsLogoUrl}
+                fallback="/images/RentalsLogo.png"
+                busy={uploadingSlot === "systemsLogo"}
+                inputRef={systemsInput}
+                onPick={(f) => handleBrandingUpload("systemsLogo", f)}
+              />
+              <BrandingCard
+                label="Group logo"
+                hint="Fallback logo for the group brand"
+                url={saved.branding.groupLogoUrl}
+                fallback="/images/TranptechChairsLogo.png"
+                busy={uploadingSlot === "groupLogo"}
+                inputRef={groupInput}
+                onPick={(f) => handleBrandingUpload("groupLogo", f)}
+              />
+              <BrandingCard
+                label="Signature"
+                hint="Printed on invoices, quotes and receipts"
+                url={saved.branding.signatureUrl}
+                fallback="/images/favicon.png"
+                busy={uploadingSlot === "signature"}
+                inputRef={signatureInput}
+                onPick={(f) => handleBrandingUpload("signature", f)}
+              />
+            </div>
+          </Panel>
+        )}
 
         {loading ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">Loading settings…</p>
@@ -373,6 +601,97 @@ export default function SettingsPage() {
                     value={form.businessName}
                     disabled={saving}
                     onChange={(e) => setForm({ ...form, businessName: e.target.value })}
+                  />
+                </div>
+              </div>
+            </Panel>
+
+            <Panel title="Contact" action="Printed on documents & pre-filled in the poster designer">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="c-phone">Phone</Label>
+                  <Input
+                    id="c-phone"
+                    value={form.contact.phone}
+                    placeholder="+265 995 049 331"
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, phone: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-phone2">Second phone</Label>
+                  <Input
+                    id="c-phone2"
+                    value={form.contact.phone2}
+                    placeholder="Optional"
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, phone2: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-whatsapp">WhatsApp</Label>
+                  <Input
+                    id="c-whatsapp"
+                    value={form.contact.whatsapp}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, whatsapp: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-email">Email</Label>
+                  <Input
+                    id="c-email"
+                    type="email"
+                    value={form.contact.email}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, email: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-website">Website</Label>
+                  <Input
+                    id="c-website"
+                    value={form.contact.website}
+                    placeholder="tranptech.wuaze.com"
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, website: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-locations">Locations</Label>
+                  <Input
+                    id="c-locations"
+                    value={form.contact.locations}
+                    placeholder="Blantyre – Machinjiri – Madulira"
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, locations: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="c-address">Address (documents)</Label>
+                  <Input
+                    id="c-address"
+                    value={form.contact.address}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, address: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-rentals-tagline">Rentals tagline</Label>
+                  <Input
+                    id="c-rentals-tagline"
+                    value={form.contact.rentalsTagline}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, rentalsTagline: e.target.value } })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="c-systems-tagline">Systems tagline</Label>
+                  <Input
+                    id="c-systems-tagline"
+                    value={form.contact.systemsTagline}
+                    disabled={saving}
+                    onChange={(e) => setForm({ ...form, contact: { ...form.contact, systemsTagline: e.target.value } })}
                   />
                 </div>
               </div>

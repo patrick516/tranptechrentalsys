@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   CheckCircle2,
+  Loader2,
   PackagePlus,
 } from "lucide-react";
 import { apiRequest } from "../../api/client";
@@ -306,6 +307,7 @@ export default function StockPage() {
   const [toDate, setToDate] = useState(today);
   const [report, setReport] = useState<AvailabilityReport | null>(null);
   const [movements, setMovements] = useState<MovementRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [openDialog, setOpenDialog] = useState<DialogKind | null>(null);
@@ -322,6 +324,7 @@ export default function StockPage() {
   }
 
   const loadStock = useCallback(async () => {
+    setLoading(true);
     try {
       const [availRes, movRes] = await Promise.all([
         apiRequest<{ data: AvailabilityReport }>(
@@ -334,6 +337,8 @@ export default function StockPage() {
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load stock");
+    } finally {
+      setLoading(false);
     }
   }, [fromDate, toDate]);
 
@@ -596,23 +601,32 @@ export default function StockPage() {
           title="Availability by day"
           action={days.length ? `${fromDate} → ${toDate}` : undefined}
         >
-          <div className="p-5">
-            <BarsChart
-              data={chartData}
-              height={280}
-              yLegend="chairs free"
-              formatValue={(v) => String(v)}
-            />
-          </div>
-          <div className="border-t border-slate-100 dark:border-slate-800">
-            <DataTable
-              caption="Daily availability"
-              columns={availabilityColumns}
-              rows={days}
-              rowKey={(d) => d.date}
-              emptyText="No availability data for this range."
-            />
-          </div>
+          {loading && !report ? (
+            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500 dark:text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              Loading stock…
+            </div>
+          ) : (
+            <>
+              <div className="p-5">
+                <BarsChart
+                  data={chartData}
+                  height={280}
+                  yLegend="chairs free"
+                  formatValue={(v) => String(v)}
+                />
+              </div>
+              <div className="border-t border-slate-100 dark:border-slate-800">
+                <DataTable
+                  caption="Daily availability"
+                  columns={availabilityColumns}
+                  rows={days}
+                  rowKey={(d) => d.date}
+                  emptyText="No availability data for this range."
+                />
+              </div>
+            </>
+          )}
         </Panel>
 
         {searchQ && (

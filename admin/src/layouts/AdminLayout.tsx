@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import Sidebar from "../components/layout/Sidebar";
 import GlobalTopbar from "../components/layout/GlobalTopbar";
 import { NAV_GROUPS, type AdminNavId } from "../components/layout/nav";
+import { useSettings, rentalsLogo } from "../hooks/useSettings";
 
 // Keep this export for other files that import the navigation type.
 export type { AdminNavId } from "../components/layout/nav";
@@ -28,12 +29,13 @@ function SidebarPanel({
   onClose,
   closeRef,
 }: PanelProps) {
+  const { branding } = useSettings();
   return (
     <div className="flex h-full flex-col bg-white dark:bg-slate-900">
       <div className="relative flex items-start justify-center px-5 pb-4 pt-5">
         <div className="flex flex-col items-center text-center">
           <img
-            src="/images/TranptechChairsLogo.png"
+            src={rentalsLogo(branding)}
             alt="TranpTech Rentals"
             width={120}
             height={60}

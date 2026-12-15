@@ -266,7 +266,7 @@ function generateReportPdfBuffer(bundle) {
         Title: `Detailed report ${bundle.range.from} to ${bundle.range.to}`,
         Author: bundle.businessName,
         Subject: "Chair rental period report",
-        Creator: "TranpTech Chair Rentals",
+        Creator: bundle.businessName || "TranpTech Chair Rentals",
       },
       bufferPages: true,
     });
@@ -788,7 +788,7 @@ function render(doc, b) {
 
   doc.y += 8;
   paragraph(
-    "This report was generated automatically from the TranpTech Chair Rentals system. Figures are based on confirmed payments and non-voided ledger entries.",
+    `This report was generated automatically from the ${b.businessName || "TranpTech Chair Rentals"} system. Figures are based on confirmed payments and non-voided ledger entries.`,
     { size: 7.5, color: MUTED },
   );
 }

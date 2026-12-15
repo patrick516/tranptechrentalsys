@@ -115,7 +115,7 @@ function sectionHead(doc, { left, y, text, gap = 8 }) {
  * @returns {Promise<Buffer>}
  */
 async function generateAmountDuePdfBuffer(s) {
-  const logo = await loadLogo();
+  const logo = await loadLogo(s.logoUrl || "");
   const logoRatio = (logo && logoSize(logo)) || null;
   const customer = s.customer || {};
   const businessName = s.businessName || BUSINESS_DEFAULT;
@@ -181,7 +181,7 @@ async function generateAmountDuePdfBuffer(s) {
       .font(FONT)
       .fontSize(9)
       .fillColor(SLATE)
-      .text("Machinjiri, Blantyre · Malawi", nameX, y0 + 30, {
+      .text(s.address || "Machinjiri, Blantyre · Malawi", nameX, y0 + 30, {
         width: nameWidth,
         lineBreak: false,
       });

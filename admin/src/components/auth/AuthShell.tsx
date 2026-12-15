@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Armchair, CreditCard, MessageSquare } from "lucide-react";
+import { useSettings, rentalsLogo } from "../../hooks/useSettings";
 
 const points = [
   { icon: Armchair, text: "Bookings, returns and stock in one place" },
@@ -18,13 +19,14 @@ export default function AuthShell({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const { branding } = useSettings();
   return (
     <main className="grid min-h-screen bg-white font-sans text-brand-navy dark:bg-slate-950 dark:text-slate-100 lg:grid-cols-[1.05fr_1fr]">
       {/* Brand panel (desktop only) */}
       <aside className="hidden flex-col items-center justify-center border-r border-slate-200 bg-slate-50 px-12 py-10 dark:border-slate-800 dark:bg-slate-900 lg:flex">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-800">
           <img
-            src="/images/TranptechChairsLogo.png"
+            src={rentalsLogo(branding)}
             alt="TranpTech Rentals"
             className="h-32 w-auto xl:h-40"
           />
@@ -60,7 +62,7 @@ export default function AuthShell({
       <section className="flex items-center justify-center px-6 py-10 sm:px-10">
         <div className="w-full max-w-md">
           <img
-            src="/images/TranptechChairsLogo.png"
+            src={rentalsLogo(branding)}
             alt="TranpTech Rentals"
             className="mx-auto mb-8 h-24 w-auto lg:hidden"
           />
