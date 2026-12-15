@@ -223,11 +223,18 @@ function jobBlock(doc, y, job) {
   return y + 6;
 }
 
-function newDoc({ title, author }) {
+// pdfkit's file-ID hash calls .valueOf() on every info value, so an
+// undefined Author/Title crashes the render. Callers pass either casing —
+// accept both and always fall back to the brand name.
+function newDoc({ title, author, Author }) {
   const doc = new PDFDocument({
     size: "A4",
     margins: { top: 48, bottom: 48, left: 48, right: 48 },
-    info: { Title: title, Author: author, Creator: SYSTEMS_NAME },
+    info: {
+      Title: title || SYSTEMS_NAME,
+      Author: author || Author || SYSTEMS_NAME,
+      Creator: SYSTEMS_NAME,
+    },
     autoFirstPage: true,
     bufferPages: false,
   });
