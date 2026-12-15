@@ -15,6 +15,7 @@ import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
 import DataTable, { type Column } from "../../components/common/DataTable";
 import FormDialog from "../../components/common/FormDialog";
+import SelectField from "../../components/forms/SelectField";
 import {
   Dialog,
   DialogContent,
@@ -343,19 +344,13 @@ export default function SystemsClientsPage() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="sc-type">Type</Label>
-            <select
+            <SelectField
               id="sc-type"
+              label="Type"
               value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value })}
-              className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900"
-            >
-              {TYPE_OPTIONS.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+              onValueChange={(v) => setForm({ ...form, type: v })}
+              options={TYPE_OPTIONS}
+            />
           </div>
         </div>
         <div className="space-y-2">

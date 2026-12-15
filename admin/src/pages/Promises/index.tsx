@@ -12,6 +12,7 @@ import SearchFilterBanner from "../../components/common/SearchFilterBanner";
 import SelectField from "../../components/forms/SelectField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 
 interface CustomerRef {
@@ -243,12 +244,11 @@ export default function PromisesPage() {
               />
               <div className="space-y-2">
                 <Label htmlFor="promisedDate">Promised for</Label>
-                <Input
+                <DatePicker
                   id="promisedDate"
-                  type="date"
                   required
                   value={promisedDate}
-                  onChange={(e) => setPromisedDate(e.target.value)}
+                  onChange={setPromisedDate}
                 />
               </div>
               <div className="space-y-2">

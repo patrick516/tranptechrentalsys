@@ -22,6 +22,7 @@ import { apiBlob } from "../../api/client";
 import { formatMK, todayBlantyre } from "../../lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 import Topbar from "../../components/layout/Topbar";
 import Panel from "../../components/common/Panel";
@@ -435,21 +436,27 @@ export default function SystemsJobsPage() {
                 className="pl-9"
               />
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter by status"
-              className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900"
+            <Select
+              value={statusFilter || "ALL"}
+              onValueChange={(v) => setStatusFilter(v === "ALL" ? "" : v)}
             >
-              <option value="">All statuses</option>
-              {(
-                Object.keys(STATUS_LABEL) as SystemJobStatus[]
-              ).map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABEL[s]}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                className="h-10 w-40"
+                aria-label="Filter by status"
+              >
+                <SelectValue placeholder="All statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All statuses</SelectItem>
+                {(
+                  Object.keys(STATUS_LABEL) as SystemJobStatus[]
+                ).map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {STATUS_LABEL[s]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
               onClick={() => {
                 setFeedback("");
@@ -595,22 +602,18 @@ export default function SystemsJobsPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="sj-start">Start date</Label>
-            <Input
+            <DatePicker
               id="sj-start"
-              type="date"
               value={jobForm.startDate}
-              onChange={(e) =>
-                setJobForm({ ...jobForm, startDate: e.target.value })
-              }
+              onChange={(v) => setJobForm({ ...jobForm, startDate: v })}
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sj-due">Due date</Label>
-            <Input
+            <DatePicker
               id="sj-due"
-              type="date"
               value={jobForm.dueDate}
-              onChange={(e) => setJobForm({ ...jobForm, dueDate: e.target.value })}
+              onChange={(v) => setJobForm({ ...jobForm, dueDate: v })}
             />
           </div>
         </div>
@@ -860,11 +863,10 @@ export default function SystemsJobsPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="pay-date">Date</Label>
-            <Input
+            <DatePicker
               id="pay-date"
-              type="date"
               value={pay.paidDate}
-              onChange={(e) => setPay({ ...pay, paidDate: e.target.value })}
+              onChange={(v) => setPay({ ...pay, paidDate: v })}
             />
           </div>
         </div>

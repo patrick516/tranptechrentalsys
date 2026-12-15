@@ -3,6 +3,7 @@ import { useState } from "react";
 import FormDialog from "../common/FormDialog";
 import FormField from "../forms/FormField";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { InteractionChannel } from "../../types/customer";
 import { CHANNELS } from "./customerOptions";
@@ -64,7 +65,7 @@ export default function LogInteractionDialog({ open, onOpenChange, customerName,
       </FormField>
 
       <FormField label="Follow up on" htmlFor="li-follow" hint="Optional. Set it if you need to call or visit again.">
-        <Input id="li-follow" type="date" value={followUpDate} onChange={(e) => setFollowUpDate(e.target.value)} />
+        <DatePicker id="li-follow" value={followUpDate} onChange={setFollowUpDate} />
       </FormField>
     </FormDialog>
   );

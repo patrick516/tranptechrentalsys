@@ -4,6 +4,7 @@ import { useState } from "react";
 import FormDialog from "../common/FormDialog";
 import FormField from "../forms/FormField";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import type { BookingItem } from "./bookingTypes";
 import { isBusinessDateText, toWholeNumber } from "./bookingMath";
 
@@ -60,7 +61,7 @@ export default function ReturnDialog({ open, onOpenChange, booking, today, onRet
       }
     >
       <FormField label="Return date" htmlFor="rt-date">
-        <Input id="rt-date" type="date" required value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
+        <DatePicker id="rt-date" required value={returnDate} onChange={setReturnDate} />
       </FormField>
 
       <div className="grid gap-4 sm:grid-cols-3">

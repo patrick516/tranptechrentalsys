@@ -24,6 +24,7 @@ import StatsCard from "../../components/common/StatsCard";
 import { BarsChart } from "../../components/charts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Label } from "@/components/ui/label";
 
 interface AvailabilityDay {
@@ -169,12 +170,11 @@ function AddChairsDialog({
           />
         </FormField>
         <FormField label="Date" htmlFor="add-date">
-          <Input
+          <DatePicker
             id="add-date"
-            type="date"
             required
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={setDate}
           />
         </FormField>
       </div>
@@ -273,12 +273,11 @@ function MovementDialog({
           />
         </FormField>
         <FormField label="Date" htmlFor="mov-date">
-          <Input
+          <DatePicker
             id="mov-date"
-            type="date"
             required
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={setDate}
           />
         </FormField>
       </div>
@@ -512,11 +511,12 @@ export default function StockPage() {
               >
                 From
               </Label>
-              <Input
+              <DatePicker
                 id="stockFrom"
-                type="date"
+                className="w-44"
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={setFromDate}
+                max={toDate}
               />
             </div>
             <div>
@@ -526,11 +526,12 @@ export default function StockPage() {
               >
                 To
               </Label>
-              <Input
+              <DatePicker
                 id="stockTo"
-                type="date"
+                className="w-44"
                 value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={setToDate}
+                min={fromDate}
               />
             </div>
             <Button

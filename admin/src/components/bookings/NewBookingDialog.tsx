@@ -3,6 +3,7 @@ import { useState } from "react";
 import FormDialog from "../common/FormDialog";
 import FormField from "../forms/FormField";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Select,
   SelectContent,
@@ -128,12 +129,11 @@ export default function NewBookingDialog({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="Start date" htmlFor="nb-start">
-          <Input
+          <DatePicker
             id="nb-start"
-            type="date"
             required
             value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            onChange={setStartDate}
           />
         </FormField>
         <FormField
@@ -148,12 +148,11 @@ export default function NewBookingDialog({
             days >= 1 ? `${days} hire day${days === 1 ? "" : "s"}` : undefined
           }
         >
-          <Input
+          <DatePicker
             id="nb-end"
-            type="date"
             required
             value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
+            onChange={setEndDate}
           />
         </FormField>
       </div>

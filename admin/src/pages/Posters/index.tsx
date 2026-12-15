@@ -10,6 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   SIZES,
   type PosterBrand,
   type PosterContent,
@@ -260,18 +267,28 @@ export default function PostersPage() {
             <div className="space-y-3">
               <div className="space-y-2">
                 <Label htmlFor="bg-preset">Preset</Label>
-                <select
-                  id="bg-preset"
-                  value={presetCss}
-                  onChange={(e) => setPresetCss(e.target.value)}
-                  className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm dark:border-slate-600 dark:bg-slate-900"
+                {/* Radix Select rejects empty-string values, so the
+                    "template default" entry uses a sentinel. */}
+                <Select
+                  value={presetCss || "TEMPLATE_DEFAULT"}
+                  onValueChange={(v) =>
+                    setPresetCss(v === "TEMPLATE_DEFAULT" ? "" : v)
+                  }
                 >
-                  {PRESETS.map((p) => (
-                    <option key={p.label} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="bg-preset" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRESETS.map((p) => (
+                      <SelectItem
+                        key={p.label}
+                        value={p.value || "TEMPLATE_DEFAULT"}
+                      >
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="bg-photo">Custom photo (optional)</Label>

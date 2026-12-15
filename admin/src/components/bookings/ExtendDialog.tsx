@@ -4,6 +4,7 @@ import { useState } from "react";
 import FormDialog from "../common/FormDialog";
 import FormField from "../forms/FormField";
 import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { formatMK } from "../../lib/format";
 import type { BookingItem } from "./bookingTypes";
 import { addDays, isBusinessDateText, toWholeNumber } from "./bookingMath";
@@ -52,7 +53,7 @@ export default function ExtendDialog({ open, onOpenChange, booking, today, onExt
           <Input id="ex-days" type="number" inputMode="numeric" min={1} max={365} required value={days} onChange={(e) => setDays(e.target.value)} />
         </FormField>
         <FormField label="Requested on" htmlFor="ex-date">
-          <Input id="ex-date" type="date" required value={requestedDate} onChange={(e) => setRequestedDate(e.target.value)} />
+          <DatePicker id="ex-date" required value={requestedDate} onChange={setRequestedDate} />
         </FormField>
       </div>
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CalendarRange } from "lucide-react";
 import SelectField from "../forms/SelectField";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
 import { rangeFor, type Period, type PeriodValue } from "./period";
 
 const OPTIONS = [
@@ -48,26 +48,24 @@ export default function PeriodFilter({ value, onChange, today }: PeriodFilterPro
             <label htmlFor="period-from" className="mb-1.5 block text-sm font-medium">
               From
             </label>
-            <Input
+            <DatePicker
               id="period-from"
-              type="date"
+              className="w-40"
               value={value.from}
               max={value.to}
-              onChange={(e) => onChange({ ...value, period: "custom", from: e.target.value })}
-              className="w-40"
+              onChange={(v) => onChange({ ...value, period: "custom", from: v })}
             />
           </div>
           <div>
             <label htmlFor="period-to" className="mb-1.5 block text-sm font-medium">
               To
             </label>
-            <Input
+            <DatePicker
               id="period-to"
-              type="date"
+              className="w-40"
               value={value.to}
               min={value.from}
-              onChange={(e) => onChange({ ...value, period: "custom", to: e.target.value })}
-              className="w-40"
+              onChange={(v) => onChange({ ...value, period: "custom", to: v })}
             />
           </div>
         </>
