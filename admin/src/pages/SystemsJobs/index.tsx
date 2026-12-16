@@ -16,6 +16,7 @@ import {
   type SystemClient,
   type SystemJob,
   type SystemJobStatus,
+  type SystemPayment,
   type JobDetail,
 } from "../../api/systems";
 import { apiBlob } from "../../api/client";
@@ -112,6 +113,7 @@ export default function SystemsJobsPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [regenerating, setRegenerating] = useState<string | null>(null);
 
   // Record-payment form
   const [payOpen, setPayOpen] = useState(false);
@@ -308,6 +310,36 @@ export default function SystemsJobsPage() {
         subtitle: res.receipt.title,
         shareText: `Hello, we have received ${formatMK(amount)} for ${detail.title}. Receipt ${receiptNo}. Balance: ${formatMK(res.balance.remaining)}. ${res.balance.appreciation?.message || ""} — TranpTech Systems`,
       });
+    }
+  }
+
+  // Payments whose receipt PDF failed on first attempt (or was deleted)
+  // can recover it here — regenerates the PDF, files it and opens it.
+  async function regenerateReceipt(p: SystemPayment) {
+    if (!detail) return;
+    setRegenerating(p._id);
+    try {
+      const res = await systemsApi.regenerateReceipt(p._id);
+      setFeedback(
+        res.receipt
+          ? `Receipt ${res.receipt.number} generated.`
+          : "Receipt generated.",
+      );
+      await loadDetail(detail._id);
+      if (res.receipt) {
+        setDoc({
+          path: `/systems/documents/${res.receipt.id}/content`,
+          title: `Receipt ${res.receipt.number}`,
+          subtitle: res.receipt.title,
+          shareText: `Hello, please find receipt ${res.receipt.number} for your payment of ${formatMK(p.amount)}. — TranpTech Systems`,
+        });
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not generate receipt",
+      );
+    } finally {
+      setRegenerating(null);
     }
   }
 
@@ -760,22 +792,33 @@ export default function SystemsJobsPage() {
                                 {p.reference ? ` · ${p.reference}` : ""}
                               </p>
                             </div>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={!receiptDoc}
-                              onClick={() =>
-                                receiptDoc &&
-                                setDoc({
-                                  path: `/systems/documents/${receiptDoc._id}/content`,
-                                  title: `Receipt ${p.receiptNo}`,
-                                  subtitle: p.paidDate,
-                                  shareText: `Hello, please find receipt ${p.receiptNo} for your payment of ${formatMK(p.amount)}. — TranpTech Systems`,
-                                })
-                              }
-                            >
-                              View receipt
-                            </Button>
+                            {receiptDoc ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setDoc({
+                                    path: `/systems/documents/${receiptDoc._id}/content`,
+                                    title: `Receipt ${p.receiptNo}`,
+                                    subtitle: p.paidDate,
+                                    shareText: `Hello, please find receipt ${p.receiptNo} for your payment of ${formatMK(p.amount)}. — TranpTech Systems`,
+                                  })
+                                }
+                              >
+                                View receipt
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={regenerating === p._id}
+                                onClick={() => void regenerateReceipt(p)}
+                              >
+                                {regenerating === p._id
+                                  ? "Generating…"
+                                  : "Generate receipt"}
+                              </Button>
+                            )}
                           </li>
                         );
                       })}

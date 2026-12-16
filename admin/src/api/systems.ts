@@ -183,6 +183,13 @@ export const systemsApi = {
       balance: SystemBalance;
     }>(`/systems/jobs/${jobId}/payments`, { method: "POST", body }),
 
+  // Receipt recovery for payments whose PDF failed on first attempt.
+  regenerateReceipt: (paymentId: string) =>
+    apiRequest<{
+      data: SystemPayment;
+      receipt: { id: string; number: string; title: string; url?: string };
+    }>(`/systems/payments/${paymentId}/receipt`, { method: "POST" }),
+
   // Dashboard
   dashboard: () =>
     apiRequest<{ data: SystemsDashboard }>("/systems/dashboard"),

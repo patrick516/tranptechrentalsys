@@ -702,6 +702,85 @@ router.post(
   },
 );
 
+// Regenerate the receipt for a confirmed payment whose PDF failed to
+// generate (or was deleted). Idempotent — when a receipt document already
+// exists for the payment it is returned instead of duplicated.
+router.post(
+  "/payments/:id/receipt",
+  requireRoles("ADMIN", "STAFF"),
+  async (req, res, next) => {
+    try {
+      const payment = await SystemPayment.findById(req.params.id);
+      if (!payment) {
+        return next(new AppError("Payment not found", 404, "NOT_FOUND"));
+      }
+      if (payment.status !== "CONFIRMED") {
+        return next(
+          new AppError(
+            "Only confirmed payments have receipts",
+            400,
+            "INVALID_TRANSITION",
+          ),
+        );
+      }
+      const job = await SystemJob.findById(payment.jobId).lean();
+      if (!job) {
+        return next(new AppError("Job not found", 404, "NOT_FOUND"));
+      }
+      const client = await SystemClient.findById(job.clientId).lean();
+      if (!client) {
+        return next(new AppError("Client not found", 404, "NOT_FOUND"));
+      }
+
+      const existing = await Document.findOne({
+        systemPaymentId: payment._id,
+        kind: "RECEIPT",
+      }).lean();
+      if (existing) {
+        // Heal a payment that has a document but lost its number, then
+        // return the filed receipt as-is.
+        if (!payment.receiptNo) {
+          payment.receiptNo = String(existing.title).split(" · ")[0].trim();
+          await payment.save();
+        }
+        return res.status(200).json({
+          data: payment,
+          receipt: {
+            id: String(existing._id),
+            number: payment.receiptNo,
+            title: existing.title,
+            url: existing.url,
+          },
+        });
+      }
+
+      const receipt = await createReceiptForSystemPayment({
+        payment,
+        job,
+        client,
+        userId: req.user._id,
+      });
+      if (!payment.receiptNo) {
+        payment.receiptNo = receipt.number;
+        await payment.save();
+        receipt.number = payment.receiptNo;
+      }
+
+      await writeAuditLog({
+        userId: req.user._id,
+        action: "SYSTEM_RECEIPT_REGENERATED",
+        entityType: "SYSTEM_PAYMENT",
+        entityId: payment._id,
+        after: { receiptNo: payment.receiptNo },
+        req,
+      });
+      return res.status(201).json({ data: payment, receipt });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
 // ---------------------------------------------------------------------------
 // Document content (quotation / invoice / receipt PDFs)
 // ---------------------------------------------------------------------------
