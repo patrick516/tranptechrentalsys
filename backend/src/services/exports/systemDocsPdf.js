@@ -137,11 +137,10 @@ function sectionTitle(doc, text, x, y) {
   return y + 14;
 }
 
-function footer(doc, number, settings) {
+function footer(doc, number, settings, footerY) {
   const left = doc.page.margins.left;
   const right = doc.page.width - doc.page.margins.right;
   const width = right - left;
-  const footerY = doc.page.height - 70;
   rule(doc, footerY);
   const phone = settings?.contact?.phone;
   doc
@@ -163,6 +162,57 @@ function footer(doc, number, settings) {
       align: "right",
       lineBreak: false,
     });
+}
+
+// Signature zone: rule, the signature image fitted inside a fixed box (so a
+// tall scan can never sprawl over the caption), caption underneath, brand
+// name on the left. Returns the y where the block ends.
+function signatureBlock(doc, { y, signature, caption }) {
+  const left = doc.page.margins.left;
+  const right = doc.page.width - doc.page.margins.right;
+  rule(doc, y);
+  const boxW = 150;
+  const boxH = 46;
+  const imgTop = y + 14;
+  if (signature) {
+    try {
+      doc.image(signature, right - boxW, imgTop, {
+        fit: [boxW, boxH],
+        align: "right",
+        valign: "bottom",
+      });
+    } catch {
+      /* unreadable signature — the caption still signs the page */
+    }
+  }
+  const captionY = imgTop + boxH + 4;
+  doc
+    .font(FONT)
+    .fontSize(9)
+    .fillColor(MUTED)
+    .text(caption, right - boxW, captionY, {
+      width: boxW,
+      align: "center",
+      lineBreak: false,
+    });
+  doc
+    .font(FONT_BOLD)
+    .fontSize(9.5)
+    .fillColor(NAVY)
+    .text(SYSTEMS_NAME, left, captionY + 1, {
+      width: right - boxW - 16,
+      lineBreak: false,
+      ellipsis: true,
+    });
+  return captionY + 16;
+}
+
+// Signature sits right after the content (never a dead gap in the middle);
+// the floor only matters for unusually long documents so nothing collides
+// with the bottom margin. Footer follows the signature, not the page edge.
+function signatureY(doc, contentEnd, gap = 20) {
+  const maxSigY = doc.page.height - 48 - 110;
+  return Math.min(contentEnd + gap, maxSigY);
 }
 
 function clientBlock(doc, y, client) {
@@ -314,38 +364,15 @@ async function generateSystemQuotationPdf({ quotationNo, job, client, settings =
       { width, lineBreak: false, ellipsis: true },
     );
 
-  // Signature
-  y = 660;
-  rule(doc, y);
-  y += 22;
-  const sigWidth = 150;
-  if (signature) {
-    try {
-      doc.image(signature, right - sigWidth, y - 10, { width: sigWidth });
-    } catch {
-      /* unreadable signature — caption still signs the page */
-    }
-  }
-  doc
-    .font(FONT)
-    .fontSize(9)
-    .fillColor(MUTED)
-    .text("Authorised signature", right - sigWidth, y + 20, {
-      width: sigWidth,
-      align: "center",
-      lineBreak: false,
-    });
-  doc
-    .font(FONT_BOLD)
-    .fontSize(9.5)
-    .fillColor(NAVY)
-    .text(SYSTEMS_NAME, left, y + 4, {
-      width: right - sigWidth - 16,
-      lineBreak: false,
-      ellipsis: true,
-    });
-
-  footer(doc, quotationNo, settings);
+  // Signature straight after the terms, footer right below it — no dead
+  // gap between the last line and the signature block.
+  const qSigY = signatureY(doc, y + 16);
+  const qSigBottom = signatureBlock(doc, {
+    y: qSigY,
+    signature,
+    caption: "Authorised signature",
+  });
+  footer(doc, quotationNo, settings, qSigBottom + 10);
   doc.end();
   return done;
 }
@@ -460,38 +487,14 @@ async function generateSystemInvoicePdf({
       lineBreak: false,
     });
 
-  // Signature
-  y = 660;
-  rule(doc, y);
-  y += 22;
-  const sigWidth = 150;
-  if (signature) {
-    try {
-      doc.image(signature, right - sigWidth, y - 10, { width: sigWidth });
-    } catch {
-      /* unreadable signature */
-    }
-  }
-  doc
-    .font(FONT)
-    .fontSize(9)
-    .fillColor(MUTED)
-    .text("Authorised signature", right - sigWidth, y + 20, {
-      width: sigWidth,
-      align: "center",
-      lineBreak: false,
-    });
-  doc
-    .font(FONT_BOLD)
-    .fontSize(9.5)
-    .fillColor(NAVY)
-    .text(SYSTEMS_NAME, left, y + 4, {
-      width: right - sigWidth - 16,
-      lineBreak: false,
-      ellipsis: true,
-    });
-
-  footer(doc, invoiceNo, settings);
+  // Signature straight after the amount due, footer right below it.
+  const iSigY = signatureY(doc, y + 34);
+  const iSigBottom = signatureBlock(doc, {
+    y: iSigY,
+    signature,
+    caption: "Authorised signature",
+  });
+  footer(doc, invoiceNo, settings, iSigBottom + 10);
   doc.end();
   return done;
 }
@@ -606,38 +609,14 @@ async function generateSystemReceiptPdf({
     y = boxTop + 88;
   }
 
-  // Signature
-  y = Math.max(y + 10, 640);
-  rule(doc, y);
-  y += 20;
-  const sigWidth = 150;
-  if (signature) {
-    try {
-      doc.image(signature, right - sigWidth, y - 10, { width: sigWidth });
-    } catch {
-      /* unreadable signature */
-    }
-  }
-  doc
-    .font(FONT)
-    .fontSize(9)
-    .fillColor(MUTED)
-    .text("Received with thanks", right - sigWidth, y + 20, {
-      width: sigWidth,
-      align: "center",
-      lineBreak: false,
-    });
-  doc
-    .font(FONT_BOLD)
-    .fontSize(9.5)
-    .fillColor(NAVY)
-    .text(SYSTEMS_NAME, left, y + 4, {
-      width: right - sigWidth - 16,
-      lineBreak: false,
-      ellipsis: true,
-    });
-
-  footer(doc, receiptNo, settings);
+  // Signature straight after the balance/appreciation block.
+  const rSigY = signatureY(doc, y + 16);
+  const rSigBottom = signatureBlock(doc, {
+    y: rSigY,
+    signature,
+    caption: "Received with thanks",
+  });
+  footer(doc, receiptNo, settings, rSigBottom + 10);
   doc.end();
   return done;
 }
