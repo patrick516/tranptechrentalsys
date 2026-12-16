@@ -394,6 +394,7 @@ async function generateSystemInvoicePdf({
   client,
   payments = [],
   balance = 0,
+  appreciation = null,
   settings = {},
 }) {
   const [logo, signature] = await Promise.all([
@@ -486,6 +487,34 @@ async function generateSystemInvoicePdf({
       align: "right",
       lineBreak: false,
     });
+
+  // Thank-you — the invoice is the one document that sums every payment
+  // (receipts stay independent and thank for their own amount only).
+  if (paid > 0 && appreciation) {
+    const boxTop = y + 30;
+    doc
+      .roundedRect(left, boxTop, width, 74, 6)
+      .fillColor(appreciation.tier === "SETTLED" ? "#ECFDF5" : "#EFF6FF");
+    doc
+      .font(FONT_BOLD)
+      .fontSize(11)
+      .fillColor(appreciation.tier === "SETTLED" ? "#047857" : BLUE)
+      .text(appreciation.headline, left + 14, boxTop + 12, {
+        width: width - 28,
+        lineBreak: false,
+        ellipsis: true,
+      });
+    doc
+      .font(FONT)
+      .fontSize(9.5)
+      .fillColor(SLATE)
+      .text(appreciation.message, left + 14, boxTop + 32, {
+        width: width - 28,
+        height: 34,
+        ellipsis: true,
+      });
+    y = boxTop + 88;
+  }
 
   // Signature straight after the amount due, footer right below it.
   const iSigY = signatureY(doc, y + 34);

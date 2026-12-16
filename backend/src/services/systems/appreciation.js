@@ -2,20 +2,27 @@
 //   balance 0            → full thanks for having business with us
 //   paid >= half charged → short thank-you + remaining balance
 //   paid < half          → standard receipt with balance due
+//
+// Receipts pass thisAmount (the one payment the receipt proves) so the
+// thank-you only ever names that amount — never a sum of other receipts.
+// Invoices omit it and get the combined total.
 const { formatKwacha: mk } = require("../../utils/money");
 
 /**
  * @param {object} p
- * @param {number} p.charged  total quoted/charged for the job
- * @param {number} p.paid     confirmed payments so far (including this one)
+ * @param {number} p.charged     total quoted/charged for the job
+ * @param {number} p.paid        confirmed payments so far (including this one)
+ * @param {number|null} [p.thisAmount] the single payment this document proves
  * @returns {{tier: "SETTLED"|"MAJORITY"|"PARTIAL", paidRatio: number,
  *            balance: number, headline: string, message: string}}
  */
-function appreciationFor({ charged, paid }) {
+function appreciationFor({ charged, paid, thisAmount = null }) {
   const total = Number(charged) || 0;
   const paidTotal = Number(paid) || 0;
   const balance = Math.max(0, total - paidTotal);
   const paidRatio = total > 0 ? paidTotal / total : 0;
+  const forOne = thisAmount != null;
+  const amount = forOne ? Number(thisAmount) : paidTotal;
 
   if (balance === 0 && total > 0) {
     return {
@@ -34,7 +41,7 @@ function appreciationFor({ charged, paid }) {
       paidRatio,
       balance,
       headline: "Thank you for your payment!",
-      message: `Thank you for your payment of ${mk(paidTotal)}. A balance of ${mk(balance)} remains — we appreciate your business.`,
+      message: `Thank you for your payment of ${mk(amount)}. A balance of ${mk(balance)} remains — we appreciate your business.`,
     };
   }
 
@@ -43,7 +50,9 @@ function appreciationFor({ charged, paid }) {
     paidRatio,
     balance,
     headline: "Payment received",
-    message: `We received ${mk(paidTotal)} of ${mk(total)}. Balance due: ${mk(balance)}.`,
+    message: forOne
+      ? `We received ${mk(amount)} towards this job. Balance due: ${mk(balance)}.`
+      : `We received ${mk(paidTotal)} of ${mk(total)}. Balance due: ${mk(balance)}.`,
   };
 }
 

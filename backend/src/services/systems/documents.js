@@ -130,6 +130,12 @@ async function createInvoiceForJob({ job, client, userId = null }) {
     .lean();
   const paid = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const balance = Math.max(0, Number(job.quotedAmount || 0) - paid);
+  // The invoice is the document that sums every payment, so its thank-you
+  // uses the combined total (no thisAmount).
+  const appreciation = appreciationFor({
+    charged: Number(job.quotedAmount || 0),
+    paid,
+  });
 
   const buffer = await generateSystemInvoicePdf({
     invoiceNo,
@@ -137,6 +143,7 @@ async function createInvoiceForJob({ job, client, userId = null }) {
     client,
     payments,
     balance,
+    appreciation,
     settings,
   });
 
@@ -189,9 +196,12 @@ async function createReceiptForSystemPayment({
   const paidBefore = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const paid = paidBefore + Number(payment.amount || 0);
   const balance = Math.max(0, Number(job.quotedAmount || 0) - paid);
+  // thisAmount keeps the receipt's thank-you tied to THIS payment only —
+  // the balance still reflects the whole job.
   const appreciation = appreciationFor({
     charged: Number(job.quotedAmount || 0),
     paid,
+    thisAmount: Number(payment.amount || 0),
   });
 
   const buffer = await generateSystemReceiptPdf({

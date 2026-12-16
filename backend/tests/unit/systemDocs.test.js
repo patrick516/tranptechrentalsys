@@ -114,3 +114,48 @@ describe("Systems receipt PDF", () => {
     await expectPdf(buffer);
   });
 });
+
+describe("appreciation wording: receipt vs invoice", () => {
+  it("receipts thank for this payment only — never the combined total", () => {
+    const a = appreciationFor({
+      charged: 150000,
+      paid: 100000, // Airtel 60k + Bank 40k already recorded
+      thisAmount: 40000, // …this receipt proves only the Bank 40k
+    });
+    expect(a.message).toContain("MK 40,000");
+    expect(a.message).not.toContain("MK 100,000");
+    expect(a.message).toContain("MK 50,000 remains"); // job balance unchanged
+  });
+
+  it("invoices keep the combined total in the thank-you", () => {
+    const a = appreciationFor({ charged: 150000, paid: 100000 });
+    expect(a.message).toContain("MK 100,000");
+    expect(a.message).toContain("MK 50,000 remains");
+  });
+
+  it("single-payment PARTIAL wording names the payment and the job balance", () => {
+    const a = appreciationFor({
+      charged: 150000,
+      paid: 60000,
+      thisAmount: 40000,
+    });
+    expect(a.tier).toBe("PARTIAL");
+    expect(a.message).toBe(
+      "We received MK 40,000 towards this job. Balance due: MK 90,000.",
+    );
+  });
+
+  it("invoice PDF renders with the combined thank-you box", async () => {
+    const appreciation = appreciationFor({ charged: 150000, paid: 100000 });
+    const buffer = await generateSystemInvoicePdf({
+      invoiceNo: "INV-S-0003",
+      job,
+      client,
+      payments: [payment, { ...payment, amount: 40000, receiptNo: "RCT-0004" }],
+      balance: 50000,
+      appreciation,
+      settings: {},
+    });
+    await expectPdf(buffer);
+  });
+});
