@@ -61,6 +61,52 @@ function logoSize(buffer) {
   }
 }
 
+/**
+ * Real pixel size of a PNG or JPEG buffer (Settings can upload either for
+ * the signature). Used to lay the signature block out without guessing.
+ *
+ * @param {Buffer} buffer
+ * @returns {{width: number, height: number}|null}
+ */
+function imageSize(buffer) {
+  const png = logoSize(buffer);
+  if (png) return png;
+  try {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 4) return null;
+    if (buffer.readUInt16BE(0) !== 0xffd8) return null; // JPEG SOI
+    let i = 2;
+    while (i + 9 < buffer.length) {
+      if (buffer[i] !== 0xff) {
+        i += 1;
+        continue;
+      }
+      const marker = buffer[i + 1];
+      // SOF0–SOF15 carry the frame size; DHT/JPG/DAC don't.
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
+        return {
+          height: buffer.readUInt16BE(i + 5),
+          width: buffer.readUInt16BE(i + 7),
+        };
+      }
+      // Standalone markers (SOI/EOI/RST/…) have no length field.
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+        i += 2;
+        continue;
+      }
+      i += 2 + buffer.readUInt16BE(i + 2);
+    }
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
 const METHOD_LABELS = {
   AIRTEL_MONEY: "Airtel Money",
   MPAMBA: "Mpamba",
@@ -527,13 +573,22 @@ async function generateInvoicePdfBuffer({
 
     // ---- Signature -------------------------------------------------------
     // Anchored well inside the bottom margin so it can never push a page.
+    // The box comes from the image's real dimensions, so the caption is
+    // always drawn below the signature — never underneath it.
     y = 660;
     rule(doc, y);
     y += 22;
-    const sigWidth = 150;
+    const sigMaxW = 150;
+    const sigMaxH = 64;
+    const sigNat = signature ? imageSize(signature) : null;
+    const sigScale = sigNat
+      ? Math.min(sigMaxW / sigNat.width, sigMaxH / sigNat.height)
+      : 1;
+    const sigW = sigNat ? sigNat.width * sigScale : sigMaxW;
+    const sigH = sigNat ? sigNat.height * sigScale : 40;
     if (signature) {
       try {
-        doc.image(signature, right - sigWidth, y - 10, { width: sigWidth });
+        doc.image(signature, right - sigW, y, { width: sigW });
       } catch {
         // signature file unreadable — the caption below still signs the page
       }
@@ -542,8 +597,8 @@ async function generateInvoicePdfBuffer({
       .font(FONT)
       .fontSize(9)
       .fillColor(MUTED)
-      .text("Authorised signature", right - sigWidth, y + 20, {
-        width: sigWidth,
+      .text("Authorised signature", right - sigW, y + sigH + 4, {
+        width: sigW,
         align: "center",
         lineBreak: false,
       });
@@ -552,7 +607,7 @@ async function generateInvoicePdfBuffer({
       .fontSize(9.5)
       .fillColor(NAVY)
       .text(businessName, left, y + 4, {
-        width: right - sigWidth - 16,
+        width: right - sigMaxW - 16,
         lineBreak: false,
         ellipsis: true,
       });
@@ -564,7 +619,7 @@ async function generateInvoicePdfBuffer({
         "This invoice was generated automatically when the payment was recorded.",
         left,
         y + 18,
-        { width: right - sigWidth - 16, lineBreak: false, ellipsis: true },
+        { width: right - sigMaxW - 16, lineBreak: false, ellipsis: true },
       );
 
     // ---- Footer ----------------------------------------------------------

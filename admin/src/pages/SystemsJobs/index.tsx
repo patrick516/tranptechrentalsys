@@ -262,9 +262,12 @@ export default function SystemsJobsPage() {
       setFeedback(`Invoice ${res.data.number} generated.`);
       void loadDetail(detail._id);
       void load();
+      // Download name = invoice id + client name, e.g.
+      // "Invoice INV-S-0010 - Moreen Chistonga.pdf".
+      const who = clientName(detail);
       setDoc({
         path: `/systems/documents/${res.data.id}/content`,
-        title: `Invoice ${res.data.number}`,
+        title: `Invoice ${res.data.number}${who && who !== "–" ? ` - ${who}` : ""}`,
         subtitle: res.data.title,
         shareText: `Hello, please find invoice ${res.data.number} for ${detail.title}. Balance: ${formatMK(res.data.balance)}. — TranpTech Systems`,
       });

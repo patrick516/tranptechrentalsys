@@ -141,7 +141,10 @@ async function createInvoiceForJob({ job, client, userId = null }) {
   });
 
   const folder = systemFolderPath({ client, kind: "INVOICE" });
-  const title = `${invoiceNo} · MK ${Number(job.quotedAmount || 0).toLocaleString("en-US")} · ${job.title}`;
+  // Title doubles as the download file name — keep the invoice id and the
+  // client name in it (INV-S-0010 · Moreen Chistonga · MK … · job).
+  const who = client?.name ? ` · ${client.name}` : "";
+  const title = `${invoiceNo}${who} · MK ${Number(job.quotedAmount || 0).toLocaleString("en-US")} · ${job.title}`;
   const doc = await storeDocument({
     buffer,
     folder,

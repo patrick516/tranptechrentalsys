@@ -32,9 +32,11 @@ async function nextInvoiceNumber() {
   return `INV-${Date.now().toString().slice(-6)}`;
 }
 
-function invoiceTitle(invoiceNumber, payment) {
+function invoiceTitle(invoiceNumber, payment, customer) {
   const amount = `MK ${Number(payment.amount || 0).toLocaleString("en-US")}`;
-  return `${invoiceNumber} · ${amount} · ${payment.paidDate}`;
+  // Title doubles as the download file name — keep invoice id + customer.
+  const who = customer?.name ? ` · ${customer.name}` : "";
+  return `${invoiceNumber}${who} · ${amount} · ${payment.paidDate}`;
 }
 
 /**
@@ -79,7 +81,7 @@ async function createInvoiceForPayment({ payment, customer, booking = null, user
     mimeType: "application/pdf",
   });
 
-  const title = invoiceTitle(invoiceNumber, payment);
+  const title = invoiceTitle(invoiceNumber, payment, customer);
   const doc = await createDocumentRecord(
     {
       customerId: customer._id,
